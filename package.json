@@ -1,0 +1,14 @@
+{
+  "name": "aq-fram-design",
+  "version": "1.0.0",
+  "description": "AQ FRAM DESIGN — vẽ, tính toán và xuất hồ sơ thiết kế farm nuôi tôm ao tròn lót bạt (chuyển từ TAOAO 9.1 / TAOFARM AutoLISP).",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node tests/run-node.mjs",
+    "build": "python tools/bundle.py",
+    "start": "python -m http.server 8000"
+  },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}

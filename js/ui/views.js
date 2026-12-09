@@ -1,0 +1,381 @@
+// Nội dung từng bước thiết kế (bảng nhập + kết quả). Mỗi bước trả về một phần tử DOM.
+import { h, fmt, fm, field, numInput, textInput, selectInput, checkInput, btn, table, card, badge, verdict, kv, toast } from './dom.js';
+import * as C from '../core/catalog.js';
+import { projectInfoLines, auxDefaults } from '../core/farm.js';
+import { cultureDefaults } from '../core/project.js';
+import { gaDefaults, ditchDefaults } from '../core/ditch.js';
+import { PIPE_CATALOG } from '../core/pipes.js';
+import { catalogCsv, parseCatalogLine } from '../core/equipment.js';
+import { download } from './dom.js';
+
+export const STEPS = [
+  { key: 'project', title: 'Dự án', sub: 'Thông tin, mô hình nuôi', canvas: 'plan' },
+  { key: 'culture', title: 'Ao nuôi', sub: 'Hình học, bạt, siphon', canvas: 'plan' },
+  { key: 'aux', title: 'Ao phụ trợ', sub: 'Chứa, lắng, xử lý', canvas: 'plan' },
+  { key: 'ga', title: 'Hố ga', sub: 'Cao độ, khối lượng', canvas: 'plan' },
+  { key: 'equipment', title: 'Thiết bị', sub: 'Quạt, oxy, bơm, máy phát', canvas: 'plan' },
+  { key: 'network', title: 'Tuyến & rãnh', sub: 'Cấp, thải, khí, điện', canvas: 'plan' },
+  { key: 'calc', title: 'Tính toán', sub: 'Nước, oxy, điện, đất', wide: true },
+  { key: 'bom', title: 'Vật tư', sub: 'Chi tiết & tổng hợp', wide: true },
+  { key: 'check', title: 'Kiểm tra', sub: 'Lỗi & cảnh báo', wide: true },
+  { key: 'report', title: 'Hồ sơ', sub: 'Xuất PDF, DXF, Excel', wide: true },
+];
+
+export function renderStep(app, key) {
+  const f = { project, culture, aux, ga, equipment, network, calc, bom, check, report }[key];
+  return h('div', { class: 'view' }, f(app));
+}
+const head = (title, desc, ...actions) => h('div', { class: 'vhead' }, h('div', null, h('h2', null, title), desc ? h('p', null, desc) : null), actions.length ? h('div', { class: 'vact' }, actions) : null);
+const form = (...kids) => h('div', { class: 'form' }, kids);
+const grp = (title, ...kids) => h('fieldset', { class: 'grp' }, h('legend', null, title), h('div', { class: 'form' }, kids));
+const N = (app, o, k, label, unit, hint, opt) => field(label, numInput(o, k, app.commit, opt), hint, unit);
+const T = (app, o, k, label, opt) => field(label, textInput(o, k, app.commit, opt));
+const S = (app, o, k, label, options, opt) => field(label, selectInput(o, k, options, app.commit, opt));
+const err = msg => h('div', { class: 'alert bad' }, '⚠ ', msg);
+const note = (msg, kind = '') => h('div', { class: 'alert ' + kind }, msg);
+const sev = s => badge(s, s === 'LỖI' ? 'bad' : s === 'CẢNH BÁO' ? 'warn' : 'ok');
+const listOpt = arr => arr.map((t, i) => [i, t]);
+const NET_SHORT = { CAP: 'Cấp', TUCHAY: 'Tự chảy', THAI: 'Thải', XA: 'Xả', KHI: 'Khí', DIEN: 'Điện' };
+
+// ============ 1. DỰ ÁN ============
+function project(app) {
+  const p = app.state.project, r = app.result, L = C.PROJECT_LISTS;
+  const stageRows = { 0: [3], 1: [1, 3], 2: [1, 2, 3] }[p.stages] || [1, 3];
+  const rowName = row => row === 1 ? 'Ương' : row === 2 ? 'Nuôi GĐ2' : (Number(p.stages) === 2 ? 'Nuôi GĐ3' : 'Nuôi thương phẩm');
+  return [
+    head('Thông tin dự án', 'Nhập thông tin chung, thủy văn và mô hình nuôi (tương đương TAOFARM GD1).'),
+    typeof r.project === 'string' ? err(r.project) : null,
+    grp('Thông tin chung', T(app, p, 'name', 'Tên dự án'), T(app, p, 'site', 'Địa điểm'), T(app, p, 'owner', 'Chủ đầu tư'), T(app, p, 'designer', 'Đơn vị thiết kế'),
+      N(app, p, 'area', 'Diện tích khu đất', 'ha')),
+    grp('Nguồn nước & thủy văn', S(app, p, 'source', 'Nguồn nước', listOpt(L.source), { number: true }), N(app, p, 'salinity', 'Độ mặn', '‰'),
+      N(app, p, 'ground', 'Z đất tự nhiên', 'mm', 'Cao độ mặt đất tự nhiên, dùng làm mốc đào đắp'), N(app, p, 'tideHigh', 'Z triều cao', 'mm'), N(app, p, 'tideLow', 'Z triều thấp', 'mm')),
+    grp('Mô hình nuôi', S(app, p, 'species', 'Đối tượng nuôi', listOpt(L.species), { number: true }), S(app, p, 'stages', 'Số giai đoạn', listOpt(L.stages), { number: true }),
+      S(app, p, 'pondType', 'Loại ao nuôi', listOpt(L.pondType), { number: true }),
+      Number(p.stages) ? S(app, p, 'nurseryType', 'Loại ao ương', listOpt(L.nurseryType), { number: true }) : null,
+      Number(p.stages) ? field('Ao ương có mái che', checkInput(p, 'nurseryRoof', app.commit)) : null,
+      S(app, p, 'aeration', 'Công nghệ oxy', listOpt(L.aeration), { number: true }), S(app, p, 'discharge', 'Nước thải', listOpt(L.discharge), { number: true }),
+      N(app, p, 'exchange', 'Thay nước', '%/ngày'), N(app, p, 'cycles', 'Số vụ / năm', 'vụ')),
+    card('Thông số các giai đoạn', h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl inputs' },
+      h('thead', null, h('tr', null, ['Giai đoạn', 'Số ngày', 'Mật độ (con/m²)', 'Tỷ lệ sống (%)', 'Cỡ thu (con/kg)'].map(t => h('th', null, t)))),
+      h('tbody', null, stageRows.map(row => h('tr', null, h('td', null, rowName(row)), ['d', 'm', 's', 'c'].map(k => h('td', null, numInput(p, k + row, app.commit))))))))),
+    typeof r.project === 'object' ? card('Tóm tắt dự án', h('ul', { class: 'lines' }, projectInfoLines(r.project).map(t => h('li', null, t)))) : null,
+    card('Bắt đầu nhanh', h('p', { class: 'muted' }, 'Thiết kế tự động sẽ chọn ống siphon đạt thủy lực, gợi ý 9 loại ao phụ trợ theo thể tích, chọn trạm bơm / máy thổi / máy phát và tự nối mạng tuyến.'),
+      h('div', { class: 'row' }, btn('⚙ Thiết kế tự động toàn bộ', () => app.auto('all'), 'primary'), btn('Nạp dự án mẫu', () => app.loadSample()), btn('Dự án mới', () => app.newProject()))),
+  ];
+}
+
+// ============ 2. AO NUÔI ============
+const SHAPES = [['circle', 'Tròn'], ['box', 'Chữ nhật bo góc'], ['poly', 'Đa giác bất kỳ']];
+function culture(app) {
+  const s = app.state, r = app.result, sel = app.sel && app.sel.type === 'culture' ? s.culture.find(p => p.name === app.sel.name) : null;
+  const g = app._grid || (app._grid = { rows: 2, cols: 3, gap: 6000, x: 0, y: 0 });
+  const tplBase = sel || s.culture[0] || cultureDefaults();
+  const res = sel ? r.culturePonds.find(p => p.name === sel.name) : null;
+  return [
+    head('Ao nuôi', 'Ao tròn / chữ nhật / đa giác lót bạt, hố siphon trung tâm và ống siphon về hố ga (TAOAO 9.1).',
+      btn('+ Thêm ao', () => app.addPondAt([(sel ? +sel.x : 0) + 40000, sel ? +sel.y : 0])), btn('Áp dụng ống đề nghị', () => app.auto('pipes'))),
+    card('Tạo lưới ao', h('p', { class: 'muted' }, `Sao chép thông số của ${sel ? sel.name : 'ao mẫu mặc định'} thành lưới hàng × cột.`),
+      form(field('Số hàng', numInput(g, 'rows', (o, k, v) => { o[k] = v; })), field('Số cột', numInput(g, 'cols', (o, k, v) => { o[k] = v; })),
+        field('Khoảng hở giữa ao', numInput(g, 'gap', (o, k, v) => { o[k] = v; }), null, 'mm'), field('Gốc X', numInput(g, 'x', (o, k, v) => { o[k] = v; }), null, 'mm'), field('Gốc Y', numInput(g, 'y', (o, k, v) => { o[k] = v; }), null, 'mm')),
+      h('div', { class: 'row' }, btn('Tạo lưới', () => { if (g.rows * g.cols > 200) return toast('Tối đa 200 ao mỗi lần', 'bad'); app.grid({ ...JSON.parse(JSON.stringify(tplBase)) }, Math.max(1, Math.round(g.rows)), Math.max(1, Math.round(g.cols)), g.gap, [g.x, g.y]); }, 'primary'))),
+    card(`Danh sách ao nuôi (${s.culture.length})`, table([
+      { t: 'Tên', k: 'name' }, { t: 'Loại', f: p => C.roleLabel(p.role) }, { t: 'Hình', f: p => p.error ? badge('LỖI', 'bad') : p.model.shape.kind === 'circle' ? 'D' + fmt(p.model.shape.r * 2 / 1000, 1) : p.model.shape.kind === 'box' ? fmt(p.model.shape.w / 1000, 1) + '×' + fmt(p.model.shape.h / 1000, 1) : 'Đa giác' },
+      { t: 'S nước m²', k: 'area', n: 0 }, { t: 'V nước m³', k: 'volume', n: 0 }, { t: 'Bạt m²', f: p => p.model ? p.model.quantities.liner : null, n: 0 },
+      { t: 'Ống', f: p => p.error ? '' : 'OD' + p.model.spec.pipe }, { t: 'Hố ga', f: p => p.src.ga || '—' },
+    ], r.culturePonds, { onRow: p => app.select({ type: 'culture', name: p.name }, { keepCanvas: true }), selected: p => sel && p.name === sel.name, foot: ['Tổng', '', '', r.culturePonds.reduce((t, p) => t + (p.area || 0), 0), r.culturePonds.reduce((t, p) => t + (p.volume || 0), 0), r.culturePonds.reduce((t, p) => t + (p.model ? p.model.quantities.liner : 0), 0), '', ''] })),
+    sel ? pondForm(app, sel, res) : note('Chọn một ao trong danh sách hoặc trên bản vẽ để sửa thông số. Dùng công cụ "Đặt ao nuôi" (P) để thêm ao bằng chuột.'),
+  ];
+}
+function pondForm(app, p, c) {
+  const s = app.state, cat = app.result.catalog;
+  const fans = C.ofType(cat, 'QUAT').map(x => [x[0], `${x[3]} (${x[4]} kW)`]), oxys = C.ofType(cat, 'OXY').map(x => [x[0], x[3]]);
+  const pipes = [...new Set(PIPE_CATALOG.filter(q => q[1] === 'PVC-U').map(q => q[2]))].sort((a, b) => a - b);
+  const copyAll = () => app.mutate(() => {
+    const skip = new Set(['name', 'x', 'y', 'ga']);
+    for (const q of s.culture) if (q !== p && q.role === p.role) for (const [k, v] of Object.entries(p)) if (!skip.has(k)) q[k] = JSON.parse(JSON.stringify(v));
+  }, 'Đã áp dụng thông số cho các ao cùng loại');
+  return [
+    h('div', { class: 'selhead' }, h('h3', null, 'Ao ', p.name), h('div', { class: 'row' }, btn('Xem chi tiết', () => app.canvas.setMode('pond')), btn('Áp dụng cho ao cùng loại', copyAll), btn('Xóa', () => app.deleteSelected(), 'danger'))),
+    c && c.error ? err(c.error) : null,
+    grp('Chung', T(app, p, 'name', 'Tên ao'), S(app, p, 'role', 'Loại ao', C.CULTURE_ROLES.map(x => [x.code, x.label])), S(app, p, 'kind', 'Hình dạng', SHAPES),
+      p.kind === 'circle' ? N(app, p, 'diameter', 'Đường kính miệng', 'mm') : null,
+      p.kind === 'box' ? [N(app, p, 'width', 'Dài (X)', 'mm'), N(app, p, 'height', 'Rộng (Y)', 'mm'), N(app, p, 'round', 'Bán kính bo góc', 'mm')] : null,
+      p.kind === 'poly' ? field('Đỉnh đa giác (x y; …) mm', textInput(p, 'points', app.commit, { area: true, rows: 4, placeholder: '-15000 -10000; 15000 -10000; 15000 10000; -15000 10000' }), 'Tọa độ tương đối tâm hố siphon (0,0)') : null,
+      N(app, p, 'x', 'Tâm X', 'mm'), N(app, p, 'y', 'Tâm Y', 'mm')),
+    grp('Cao độ & mái', N(app, p, 'ground', 'Z đất tự nhiên', 'mm'), N(app, p, 'rim', 'Z miệng ao', 'mm'), N(app, p, 'water', 'Z mực nước', 'mm'),
+      N(app, p, 'wallHeight', 'Chiều cao thành', 'mm', 'Chiều cao mái tại mép; tự đổi sang chiều sâu tổng theo dốc đáy'), N(app, p, 'bank', 'Góc mái', '°'), N(app, p, 'grade', 'Dốc đáy về tâm', '%')),
+    grp('Bạt & hố siphon', N(app, p, 'flare', 'Bạt loe ra ngoài', 'mm'), N(app, p, 'drop', 'Cụp mép bạt', 'mm'),
+      N(app, p, 'pitMouth', 'Đường kính miệng hố', 'mm'), N(app, p, 'pitBottom', 'Đường kính đáy hố', 'mm'), N(app, p, 'pitDepth', 'Sâu hố siphon', 'mm')),
+    grp('Ống siphon', S(app, p, 'pipe', 'OD ống (Bình Minh PVC-U)', pipes.map(d => [d, 'OD ' + d]), { number: true }), N(app, p, 'pipeGrade', 'Dốc ống', '%'),
+      S(app, p, 'outlet', 'Kiểu cửa ống', [['Ngang', 'Ngang (xuyên vách hố)'], ['Cong', 'Cong (nâng từ đáy hố)']]),
+      N(app, p, 'pipeCenterHeight', 'Tâm ống cách đáy hố', 'mm'), N(app, p, 'extension', 'Ống kéo dài (khi không có ga)', 'mm'),
+      S(app, p, 'ga', 'Hố ga nhận', [['', '— không —'], ...s.gas.map(g => [g.name, g.name])])),
+    grp('Thiết bị trong ao', S(app, p, 'fanModel', 'Quạt nước', [['', '— không —'], ...fans]), N(app, p, 'fanQty', 'Số quạt (trống = tự tính)', 'cái', null, { nullable: true }),
+      S(app, p, 'oxyModel', 'Oxy đáy', [['', '— không —'], ...oxys]), N(app, p, 'tubeLength', 'Ống nano (trống = tự tính)', 'm', null, { nullable: true }),
+      N(app, p, 'biomassKgM3', 'Sinh khối thiết kế (9.0)', 'kg/m³', 'Nhập để tính lưu lượng khí cần theo OCR', { nullable: true })),
+    c && !c.error ? pondResults(c) : null,
+  ];
+}
+function pondResults(c) {
+  const m = c.model, q = m.quantities, h2 = c.hydro;
+  return [
+    card('Kết quả hình học', kv([
+      ['Diện tích miệng', fmt(m.areaRim, 1) + ' m²'], ['Diện tích mặt nước', fmt(m.areaWater, 1) + ' m²'], ['Diện tích đáy', fmt(m.areaBottom, 1) + ' m²'],
+      ['Thể tích nước', fmt(m.volume, 1) + ' m³'], ['Chiều sâu tổng (miệng → đáy tại hố)', fm(m.spec.depth) + ' m'], ['Z đáy tại miệng hố', fm(m.zFloor) + ' m'], ['Z đáy hố siphon', fm(m.zPit) + ' m'],
+    ])),
+    card('Bạt lót (m²)', table([{ t: 'Hạng mục', k: 'k' }, { t: 'Diện tích', k: 'v', n: 1 }], [
+      { k: 'Mái', v: q.bank }, { k: 'Đáy', v: q.bottom }, { k: 'Bạt loe', v: q.flare }, { k: 'Cụp mép', v: q.fold }, { k: 'Tổng bạt ao', v: q.liner }, { k: 'Lót hố siphon (tùy chọn)', v: q.pitLining },
+    ], { compact: true })),
+    card('Ống siphon & hố ga', kv([
+      ['Chiều dài khai triển', fmt(c.pipe.length, 2) + ' m'], ['Số co', c.pipe.elbows], ['Khoảng cách tâm → hố ga', c.routeLength != null ? fmt(c.routeLength / 1000, 2) + ' m' : 'chưa gán hố ga'],
+      ['Z đáy ống tại hố ga', c.gaInvert != null ? fm(c.gaInvert) + ' m' : '—'], ['Đào / đắp ao', `${fmt(c.cut, 1)} / ${fmt(c.fill, 1)} m³`],
+    ])),
+    h2 ? card('Thủy lực ống siphon', h2.current ? h('p', null, 'Ống hiện tại: ', verdict(h2.current.ok), ` v = ${fmt(h2.current.velocity, 2)} m/s, y/D = ${fmt(h2.current.fill, 2)}`) : null,
+      h2.rec ? h('p', null, 'Đề nghị: ', h('b', null, `${h2.rec.pipe[1]} OD${h2.rec.pipe[2]}×${h2.rec.pipe[3]} PN${h2.rec.pipe[4]}`)) : err('Không có cỡ ống trong catalogue đạt yêu cầu.'),
+      h('details', null, h('summary', null, 'Cơ sở tính toán'), h('ul', { class: 'lines small' }, (h2.report || []).map(t => h('li', null, t))))) : null,
+    c.equip ? card('Thiết bị & oxy', kv([
+      ['Sinh khối cuối vụ', fmt(c.equip.biomass, 0) + ' kg'], ['Quạt', `${c.equip.fanQty} × ${c.equip.fan} (${fmt(c.equip.fanKw, 1)} kW)`], ['Ống nano', `${fmt(c.equip.tube, 0)} m, ${c.equip.rings.length} vòng/hàng`], ['Khí cấp', fmt(c.equip.air, 0) + ' m³/h'],
+      c.o2 ? ['Oxy cần / cấp', h('span', null, `${fmt(c.o2.need, 2)} / ${fmt(c.o2.total, 2)} kg O₂/h `, verdict(c.o2.total >= c.o2.need))] : null,
+      c.airNeed ? ['Khí cần theo OCR (9.0)', fmt(c.airNeed.air, 0) + ' m³/h'] : null,
+    ])) : null,
+  ];
+}
+
+// ============ 3. AO PHỤ TRỢ ============
+function aux(app) {
+  const s = app.state, r = app.result, sel = app.sel && app.sel.type === 'aux' ? s.aux.find(a => a.name === app.sel.name) : null;
+  const res = sel ? r.auxPonds.find(a => a.name === sel.name) : null;
+  const add = role => { const rl = C.AUX_ROLES.find(x => x.code === role), name = app.nextName([...s.aux, ...s.culture], rl.prefix); const maxY = Math.max(0, ...r.ponds.map(p => p.y + (p.halfSize || 0))); app.mutate(() => s.aux.push({ ...auxDefaults(role), name, x: 0, y: maxY + 40000, angle: 0 })); app.select({ type: 'aux', name }, { keepCanvas: true }); };
+  const addSel = { role: 'CHUA' };
+  return [
+    head('Ao phụ trợ', 'Ao chứa, lắng, lọc, xử lý, sẵn sàng, lắng bùn, lắng thải, xử lý thải, xử lý cuối (TAOFARM GD2).', btn('⚙ Gợi ý theo ao nuôi', () => app.auto('aux'), 'primary')),
+    card('Thêm ao phụ trợ', h('div', { class: 'row' }, selectInput(addSel, 'role', C.AUX_ROLES.map(x => [x.code, x.label]), (o, k, v) => { o[k] = v; }), btn('+ Thêm', () => add(addSel.role)))),
+    card(`Danh sách (${s.aux.length})`, table([
+      { t: 'Tên', k: 'name' }, { t: 'Chức năng', f: a => C.roleLabel(a.role) }, { t: 'Kết cấu', f: a => a.data ? a.data.constructionLabel : badge('LỖI', 'bad') },
+      { t: 'Kích thước m', f: a => a.data ? `${fmt(a.data.length / 1000, 1)}×${fmt(a.data.width / 1000, 1)}` : '' }, { t: 'Z nước', f: a => a.data ? fm(a.data.water) : '' },
+      { t: 'V nước m³', k: 'volume', n: 0 }, { t: 'V gợi ý', f: a => a.src.suggestedVolume, n: 0 }, { t: 'Đào m³', k: 'cut', n: 0 }, { t: 'Đắp m³', k: 'fill', n: 0 },
+    ], r.auxPonds, { onRow: a => app.select({ type: 'aux', name: a.name }, { keepCanvas: true }), selected: a => sel && a.name === sel.name })),
+    r.chains.length ? card('Trình tự cao độ mực nước', h('ul', { class: 'lines' }, r.chains.map(c => h('li', null, c.ok ? '✔ ' : '✘ ', c.text, c.ok ? '' : ' — cần bơm')))) : null,
+    sel ? [
+      h('div', { class: 'selhead' }, h('h3', null, sel.name), h('div', { class: 'row' }, btn('Xem mặt cắt', () => app.canvas.setMode('aux')), btn('Xóa', () => app.deleteSelected(), 'danger'))),
+      res && res.error ? err(res.error) : null,
+      grp('Chung', T(app, sel, 'name', 'Tên'), S(app, sel, 'role', 'Chức năng', C.AUX_ROLES.map(x => [x.code, x.label])), S(app, sel, 'construction', 'Kết cấu', listOpt(C.CONSTRUCTIONS), { number: true }),
+        N(app, sel, 'x', 'Tâm X', 'mm'), N(app, sel, 'y', 'Tâm Y', 'mm'), N(app, sel, 'angle', 'Góc xoay', '°')),
+      grp('Kích thước & cao độ', N(app, sel, 'length', 'Dài miệng (đỉnh bờ trong)', 'mm'), N(app, sel, 'width', 'Rộng miệng', 'mm'), N(app, sel, 'slope', 'Mái trong 1:m', ''),
+        N(app, sel, 'ground', 'Z đất tự nhiên', 'mm'), N(app, sel, 'crest', 'Z đỉnh bờ', 'mm'), N(app, sel, 'water', 'Z mực nước', 'mm'), N(app, sel, 'bottom', 'Z đáy', 'mm')),
+      grp('Bờ bao & dòng chảy', N(app, sel, 'levee', 'Bề rộng mặt bờ', 'mm'), N(app, sel, 'leveeSlope', 'Mái ngoài 1:m', ''), N(app, sel, 'baffles', 'Số vách ngăn', 'vách'),
+        S(app, sel, 'inlet', 'Cửa vào', listOpt(C.SIDES), { number: true }), S(app, sel, 'outlet', 'Cửa ra', listOpt(C.SIDES), { number: true })),
+      res && res.data ? card('Kết quả', kv([
+        ['Đáy', `${fmt(res.data.bottomLength / 1000, 2)} × ${fmt(res.data.bottomWidth / 1000, 2)} m`], ['Mặt nước', `${fmt(res.data.waterLength / 1000, 2)} × ${fmt(res.data.waterWidth / 1000, 2)} m`],
+        ['Sâu nước', fm(res.data.waterDepth) + ' m'], ['S nước / S đáy', `${fmt(res.data.areaWater, 1)} / ${fmt(res.data.areaBottom, 1)} m²`],
+        ['V nước / V toàn bộ', `${fmt(res.data.volumeWater, 1)} / ${fmt(res.data.volumeTotal, 1)} m³`], ['Đường dòng chảy', fmt(res.data.flowPath, 1) + ' m'],
+        ['Chân mái ngoài', `${fmt(res.data.toeLength / 1000, 2)} × ${fmt(res.data.toeWidth / 1000, 2)} m`], ['Đào / đắp', `${fmt(res.cut, 1)} / ${fmt(res.fill, 1)} m³`],
+      ])) : null,
+    ] : note('Chọn một ao phụ trợ để sửa. Bấm "Gợi ý theo ao nuôi" để tự tính thể tích và kích thước 9 loại ao.'),
+  ];
+}
+
+// ============ 4. HỐ GA ============
+function ga(app) {
+  const s = app.state, r = app.result, sel = app.sel && app.sel.type === 'ga' ? s.gas.find(g => g.name === app.sel.name) : null;
+  const res = sel ? r.gas.find(g => g.name === sel.name) : null;
+  const dests = [['', '— không —'], ...s.gas.filter(g => g !== sel).map(g => [g.name, 'Hố ga ' + g.name]), ...s.aux.map(a => [a.name, `${a.name} (${C.roleLabel(a.role)})`])];
+  const toggle = name => app.mutate(() => { const pond = s.culture.find(p => p.name === name); if (!pond) return; pond.ga = pond.ga === sel.name ? '' : sel.name; sel.ponds = s.culture.filter(p => p.ga === sel.name).map(p => p.name); for (const g of s.gas) if (g !== sel) g.ponds = s.culture.filter(p => p.ga === g.name).map(p => p.name); });
+  return [
+    head('Hố ga thu nước thải', 'Cao độ sàn ga theo ống siphon thấp nhất, khối lượng bê tông thành / đáy / nắp (TAOAO 2 – hố ga).',
+      btn('+ Thêm hố ga', () => app.addGaAt([sel ? +sel.x + 10000 : 0, sel ? +sel.y : 0]))),
+    card(`Danh sách (${s.gas.length})`, table([
+      { t: 'Tên', k: 'name' }, { t: 'Loại', f: g => g.kind === 'Round' ? 'Tròn D' + g.diameter : `${g.length}×${g.width}` }, { t: 'Số ống vào', f: g => (g.inlets || []).length },
+      { t: 'Z đỉnh', f: g => fm(g.top) }, { t: 'Z sàn', f: g => g.error ? badge('LỖI', 'bad') : fm(g.floor) }, { t: 'Cao H m', f: g => g.volumes ? fm(g.volumes.height) : '' },
+      { t: 'BT thành m³', f: g => g.volumes ? g.volumes.wall : null, n: 2 }, { t: 'Đổ về', f: g => g.outlet || '—' },
+    ], r.gas, { onRow: g => app.select({ type: 'ga', name: g.name }, { keepCanvas: true }), selected: g => sel && g.name === sel.name })),
+    sel ? [
+      h('div', { class: 'selhead' }, h('h3', null, 'Hố ga ', sel.name), h('div', { class: 'row' }, btn('Xem mặt cắt', () => app.canvas.setMode('ga')), btn('Xóa', () => app.deleteSelected(), 'danger'))),
+      res && res.error ? err(res.error) : null,
+      grp('Kích thước', T(app, sel, 'name', 'Tên'), S(app, sel, 'kind', 'Loại', [['Box', 'Hộp chữ nhật'], ['Round', 'Tròn']]),
+        sel.kind === 'Round' ? N(app, sel, 'diameter', 'Đường kính trong', 'mm') : [N(app, sel, 'length', 'Dài trong', 'mm'), N(app, sel, 'width', 'Rộng trong', 'mm')],
+        N(app, sel, 'wall', 'Dày thành', 'mm'), N(app, sel, 'base', 'Dày đáy', 'mm'), field('Có nắp', checkInput(sel, 'hasLid', app.commit)), N(app, sel, 'cover', 'Dày nắp', 'mm')),
+      grp('Cao độ & vị trí', N(app, sel, 'top', 'Z đỉnh ga', 'mm'), N(app, sel, 'sump', 'Hố lắng dưới ống thấp nhất', 'mm'), N(app, sel, 'x', 'Tâm X', 'mm'), N(app, sel, 'y', 'Tâm Y', 'mm'), N(app, sel, 'angle', 'Góc xoay', '°'),
+        S(app, sel, 'outlet', 'Đổ về (hạ lưu)', dests)),
+      card('Ao nuôi đổ vào ga này', h('div', { class: 'chips' }, s.culture.map(p => h('button', { type: 'button', class: 'chip' + (p.ga === sel.name ? ' on' : ''), onclick: () => toggle(p.name) }, p.name)))),
+      res && !res.error ? card('Ống vào & cao độ', table([{ t: 'Từ', k: 'pond' }, { t: 'OD', k: 'outer', n: 0 }, { t: 'Z đáy ống m', f: i => fm(i.invert, 3) }, { t: 'Z đỉnh ống m', f: i => fm(i.crown, 3) }], res.inlets, { compact: true }),
+        kv([['Z sàn ga', fm(res.floor, 3) + ' m'], ['Z đáy móng', fm(res.bottom, 3) + ' m'], ['Chiều cao ga', fm(res.volumes.height, 2) + ' m'], ['BT thành / đáy / nắp', `${fmt(res.volumes.wall, 2)} / ${fmt(res.volumes.base, 2)} / ${fmt(res.volumes.cover, 2)} m³`]])) : null,
+    ] : note('Chọn hố ga để sửa. Dùng công cụ "Đặt hố ga" (G) trên bản vẽ để thêm bằng chuột.'),
+  ];
+}
+
+// ============ 5. THIẾT BỊ ============
+function equipment(app) {
+  const s = app.state, r = app.result, cat = r.catalog, sc = r.schedule, sel = app.sel && app.sel.type === 'eq' ? s.equipment.find(e => e.name === app.sel.name) : null;
+  const cs = { type: 'BOM' };
+  const addSt = () => { const t = C.EQUIP_TYPES.find(x => x.code === cs.type), it = C.ofType(cat, cs.type)[0]; if (!it) return toast('Catalogue không có loại này', 'bad'); const name = app.nextName(s.equipment, t.prefix); app.mutate(() => s.equipment.push({ name, model: it[0], qty: 1, x: -30000, y: 0, role: t.label })); app.select({ type: 'eq', name }, { keepCanvas: true }); };
+  const importCsv = () => {
+    const inp = h('input', { type: 'file', accept: '.csv,.txt' });
+    inp.addEventListener('change', async () => {
+      const f = inp.files[0]; if (!f) return;
+      const rows = (await f.text()).split(/\r?\n/).map(parseCatalogLine).filter(Boolean);
+      if (!rows.length) return toast('Không đọc được dòng catalogue nào (định dạng: mã;loại;hãng;model;kW;…)', 'bad');
+      app.mutate(() => { s.catalogExtra = [...s.catalogExtra.filter(x => !rows.some(y => y[0] === x[0])), ...rows]; }, `Đã nạp ${rows.length} dòng catalogue`);
+    });
+    inp.click();
+  };
+  return [
+    head('Thiết bị', 'Quạt nước, oxy đáy, máy thổi khí, bơm, máy phát — chọn theo sinh khối và catalogue (TAOFARM GD3, 9.0).', btn('⚙ Chọn trạm tự động', () => app.auto('stations'), 'primary')),
+    card('Trạm thiết bị', h('div', { class: 'row' }, selectInput(cs, 'type', C.EQUIP_TYPES.map(t => [t.code, t.label]), (o, k, v) => { o[k] = v; }), btn('+ Thêm trạm', addSt)),
+      table([{ t: 'Tên', k: 'name' }, { t: 'Vai trò', k: 'role' }, { t: 'Model', f: e => { const it = C.item(cat, e.model); return it ? `${it[2]} ${it[3]}` : e.model + ' (?)'; } }, { t: 'SL', k: 'qty', n: 0 }, { t: 'kW/cái', f: e => (C.item(cat, e.model) || [])[4], n: 1 }],
+        s.equipment, { onRow: e => app.select({ type: 'eq', name: e.name }, { keepCanvas: true }), selected: e => sel && e.name === sel.name })),
+    sel ? grp('Trạm ' + sel.name, T(app, sel, 'name', 'Tên'), T(app, sel, 'role', 'Vai trò'),
+      S(app, sel, 'model', 'Model', cat.filter(x => x[1] === (C.item(cat, sel.model) || [])[1]).map(x => [x[0], `${x[2]} ${x[3]} — ${x[4] ?? '?'} kW, ${x[5] ?? ''} ${x[6]}`])),
+      N(app, sel, 'qty', 'Số lượng', 'cái'), N(app, sel, 'x', 'X', 'mm'), N(app, sel, 'y', 'Y', 'mm'), h('div', { class: 'row' }, btn('Xóa trạm', () => app.deleteSelected(), 'danger'))) : null,
+    card('Thiết bị theo ao', table([
+      { t: 'Ao', k: 'name' }, { t: 'Sinh khối kg', f: c => c.equip ? c.equip.biomass : null, n: 0 }, { t: 'Quạt', f: c => c.equip ? `${c.equip.fanQty} × ${c.equip.fan}` : '' },
+      { t: 'HP/tấn', f: c => { const x = sc.hpCheck.find(y => y.pond === c.name); return x ? fmt(x.hpPerTon, 2) + ' ' + x.verdict : ''; } },
+      { t: 'Ống nano m', f: c => c.equip ? c.equip.tube : null, n: 0 }, { t: 'Khí m³/h', f: c => c.equip ? c.equip.air : null, n: 0 }, { t: 'kW', f: c => c.equip ? c.equip.kw : null, n: 1 },
+    ], r.culturePonds.filter(c => !c.error), { onRow: c => app.select({ type: 'culture', name: c.name }) })),
+    card('Bảng tổng hợp thiết bị', table([{ t: 'Loại', f: g => C.equipTypeLabel(g.kind) }, { t: 'Model', k: 'model' }, { t: 'Mô tả', k: 'label' }, { t: 'SL', k: 'qty', n: 0 }, { t: 'kW/cái', k: 'kw', n: 1 }, { t: 'kW tổng', f: g => g.kind === 'PHAT' ? null : (g.kw || 0) * g.qty, n: 1 }], sc.groups),
+      kv([['Tổng công suất (không tính máy phát)', fmt(sc.kwTotal, 1) + ' kW'], ['Máy phát tối thiểu (kVA = kW·0,8/0,8)', sc.gen.item ? `${fmt(sc.gen.need, 0)} kVA → ${sc.gen.item[2]} ${sc.gen.item[3]} × ${sc.gen.count}` : '—'],
+        ['Ống nano toàn farm', fmt(sc.tube, 0) + ' m'], ['Khí cần / khí cấp', h('span', null, `${fmt(sc.air, 0)} / ${fmt(sc.airSupply, 0)} m³/h `, badge(sc.airVerdict, sc.airVerdict === 'ĐẠT' ? 'ok' : 'bad'))]]),
+      r.gens.length ? table([{ t: 'Máy phát', k: 'name' }, { t: 'kVA', k: 'kva', n: 0 }, { t: 'Tải chạy kW', k: 'run', n: 1 }, { t: 'ĐC lớn nhất kW', k: 'big', n: 1 }, { t: 'kVA cần khi khởi động', k: 'need', n: 0 }, { t: 'Kết luận', f: g => verdict(g.ok) }], r.gens, { compact: true }) : null),
+    card('Catalogue thiết bị (' + cat.length + ' dòng)', h('p', { class: 'muted' }, 'Bổ sung thiết bị hãng khác bằng CSV dấu chấm phẩy: mã;loại;hãng;model;kW;công suất;đơn vị;công suất 2;đơn vị 2;kích thước;ghi chú;nguồn. Cùng mã sẽ thay thế dòng có sẵn.'),
+      h('div', { class: 'row' }, btn('Nạp CSV catalogue', importCsv), btn('Tải catalogue CSV', () => download('catalogue-thiet-bi.csv', '﻿' + catalogCsv(cat), 'text/csv')), s.catalogExtra.length ? btn(`Bỏ ${s.catalogExtra.length} dòng đã nạp`, () => app.mutate(() => { s.catalogExtra = []; })) : null),
+      h('details', null, h('summary', null, 'Xem catalogue'), table([{ t: 'Mã', f: x => x[0] }, { t: 'Loại', f: x => x[1] }, { t: 'Hãng', f: x => x[2] }, { t: 'Model', f: x => x[3] }, { t: 'kW', f: x => x[4], n: 1 }, { t: 'Công suất', f: x => x[5] != null ? `${x[5]} ${x[6]}` : '' }, { t: 'Nguồn', f: x => x[11] }], cat, { compact: true }))),
+  ];
+}
+
+// ============ 6. TUYẾN & RÃNH ============
+function network(app) {
+  const s = app.state, r = app.result;
+  const selL = app.sel && app.sel.type === 'line' ? s.lines.find(l => l.name === app.sel.name) : null;
+  const selD = app.sel && app.sel.type === 'ditch' ? s.ditches.find(d => d.name === app.sel.name) : null;
+  const resL = selL ? r.lines.find(l => l.name === selL.name) : null, resD = selD ? r.ditches.find(d => d.name === selD.name) : null;
+  const nodes = [['', '—'], ['NGUON', 'Nguồn nước'], ['XA', 'Cửa xả'], ...r.ponds.map(p => [p.name, p.name]), ...s.gas.map(g => [g.name, g.name]), ...s.equipment.map(e => [e.name, e.name])];
+  const filt = app._netFilter || (app._netFilter = { net: '' });
+  const rows = r.lines.filter(l => !filt.net || l.net === filt.net);
+  return [
+    head('Mạng tuyến & rãnh', 'Cấp nước áp lực, tự chảy, thải, xả, khí, điện 3 pha — kiểm tra cao độ, độ dốc, vận tốc, sụt áp (TAOFARM GD4, 8.4, 9.0).',
+      btn('⚙ Tự nối mạng', () => app.auto('network'), 'primary'), btn('Vẽ tuyến', () => app.canvas.setTool('line')), btn('Vẽ rãnh', () => app.canvas.setTool('ditch'))),
+    card(`Tuyến (${s.lines.length})`, h('div', { class: 'row' }, 'Lọc: ', selectInput(filt, 'net', [['', 'Tất cả'], ...C.NETS.map(n => [n.code, n.label])], (o, k, v) => { o[k] = v; app.render(); })),
+      table([
+        { t: 'Tên', k: 'name' }, { t: 'Loại', f: l => h('span', { class: 'net', style: { borderColor: C.net(l.net).color, color: C.net(l.net).color } }, NET_SHORT[l.net] || l.net) }, { t: 'Từ → đến', f: l => `${l.from || '?'} → ${l.to || '?'}` }, { t: 'Cỡ', f: l => l.sizeLabel.replace('uPVC ', '').replace('Cống BTCT ', 'BT ') },
+        { t: 'L m', k: 'length', n: 1 }, { t: 'Q / P', f: l => l.q ? `${fmt(l.q, l.net === 'DIEN' ? 1 : 0)} ${l.net === 'DIEN' ? 'kW' : 'm³/h'}` : '—' },
+        { t: 'Kiểm tra', f: l => l.errors ? badge(l.errors + ' lỗi', 'bad') : l.checks.some(c => c.sev === 'CẢNH BÁO') ? badge('cảnh báo', 'warn') : badge('đạt', 'ok') },
+      ], rows, { onRow: l => app.select({ type: 'line', name: l.name }, { keepCanvas: true }), selected: l => selL && l.name === selL.name })),
+    selL ? [
+      h('div', { class: 'selhead' }, h('h3', null, 'Tuyến ', selL.name), h('div', { class: 'row' }, btn('Xóa', () => app.deleteSelected(), 'danger'))),
+      grp('Thông số', T(app, selL, 'name', 'Tên'), S(app, selL, 'net', 'Loại tuyến', C.NETS.map(n => [n.code, n.label])), S(app, selL, 'from', 'Điểm đầu', nodes), S(app, selL, 'to', 'Điểm cuối', nodes),
+        S(app, selL, 'size', 'Cỡ ống / cáp', C.sizesOf(C.net(selL.net).group).map(z => [z.id, z.label])),
+        N(app, selL, 'q', selL.net === 'DIEN' ? 'Công suất tải' : selL.net === 'KHI' ? 'Lưu lượng khí' : 'Lưu lượng', selL.net === 'DIEN' ? 'kW' : 'm³/h'),
+        C.net(selL.net).gravity ? [N(app, selL, 'slope', 'Độ dốc', '%'), S(app, selL, 'zmode', 'Cách lấy Z đầu', [[0, 'Nhập Z đầu'], [1, 'Đáy ao đầu + h'], [2, 'Mực nước ao đầu − h']], { number: true }),
+          Number(selL.zmode) === 0 ? N(app, selL, 'z', 'Z đáy ống đầu', 'mm') : N(app, selL, 'h', 'h', 'mm')] : null),
+      resL ? card('Kết quả kiểm tra', kv([['Chiều dài', fmt(resL.length, 2) + ' m'], C.net(selL.net).gravity ? ['Z đầu → Z cuối', `${fm(resL.zs, 3)} → ${fm(resL.ze, 3)} m`] : null]),
+        h('ul', { class: 'checks' }, resL.checks.map(c => h('li', null, sev(c.sev), ' ', c.msg)))) : null,
+    ] : null,
+    card(`Rãnh / mương (${s.ditches.length})`, table([
+      { t: 'Tên', k: 'name' }, { t: 'Loại', f: d => (C.DITCH_TYPES.find(t => t.code === d.kind) || {}).label || '' }, { t: 'L m', f: d => d.length / 1000, n: 1 }, { t: 'b×h', f: d => d.error ? badge('LỖI', 'bad') : `${d.b}×${d.h}` },
+      { t: 'Q max m³/h', k: 'qmax', n: 0 }, { t: 'Đào m³', k: 'vcut', n: 1 }, { t: 'Đạt', f: d => verdict(d.ok) },
+    ], r.ditches.map(d => ({ ...d, length: d.length || 0 })), { onRow: d => app.select({ type: 'ditch', name: d.name }, { keepCanvas: true }), selected: d => selD && d.name === selD.name })),
+    selD ? [
+      h('div', { class: 'selhead' }, h('h3', null, 'Rãnh ', selD.name), h('div', { class: 'row' }, btn('Xóa', () => app.deleteSelected(), 'danger'))),
+      resD && resD.error ? err(resD.error) : null,
+      grp('Mặt cắt hình thang', T(app, selD, 'name', 'Tên'), S(app, selD, 'kind', 'Loại', C.DITCH_TYPES.map(t => [t.code, t.label])), N(app, selD, 'b', 'Bề rộng đáy b', 'mm'), N(app, selD, 'h', 'Sâu đầu rãnh h', 'mm'),
+        N(app, selD, 'm', 'Mái 1:m', ''), N(app, selD, 'fb', 'Độ cao an toàn', 'mm'), N(app, selD, 'i', 'Độ dốc', '%'), S(app, selD, 'lining', 'Gia cố', C.LININGS.map((l, i) => [i, `${l[0]} (n=${l[1]})`]), { number: true }),
+        N(app, selD, 'ground', 'Z mặt đất', 'mm'), S(app, selD, 'dir', 'Chiều chảy', [[0, 'Theo chiều vẽ'], [1, 'Ngược chiều vẽ']], { number: true }), N(app, selD, 'q', 'Q thiết kế', 'm³/h')),
+      resD && !resD.error ? card('Kết quả rãnh', kv([['Chiều dài', fmt(resD.length / 1000, 1) + ' m'], ['Z đáy đầu → cuối', `${fm(resD.zs, 3)} → ${fm(resD.ze, 3)} m`], ['Bề rộng mặt đầu → cuối', `${fmt(resD.topS / 1000, 2)} → ${fmt(resD.topE / 1000, 2)} m`],
+        ['Q max (Manning, trừ độ cao an toàn)', fmt(resD.qmax, 0) + ' m³/h'], ['Vận tốc', fmt(resD.v, 2) + ' m/s'], ['Đào đất', fmt(resD.vcut, 1) + ' m³'], ['Diện tích gia cố', fmt(resD.liningArea, 1) + ' m²'], ['Kết luận', verdict(resD.ok)]])) : null,
+    ] : null,
+  ];
+}
+
+// ============ 7. TÍNH TOÁN ============
+function calc(app) {
+  const s = app.state, r = app.result, ru = s.rules;
+  if (typeof r.project === 'string') return [head('Tính toán farm'), err('Dữ liệu dự án chưa hợp lệ: ' + r.project)];
+  const groups = [...new Set(C.CALC_FIELDS.map(f => f[5]))];
+  const w = r.water, e = r.energy, ws = r.waste, ea = r.earth, po = r.pumpOp;
+  return [
+    head('Tính toán farm', 'Cân bằng nước, oxy, điện năng, bơm, chất thải, đào đắp (TAOFARM GD5) và kiểm tra 9.0.'),
+    h('div', { class: 'cols' },
+      h('div', null,
+        card('1. Cân bằng nước', table([{ t: 'Hạng mục', k: 'label' }, { t: 'Giá trị', k: 'value' }, { t: '', f: i => i.ok == null ? '' : verdict(i.ok) }], w.items, { compact: true })),
+        card('2. Oxy theo ao', table([{ t: 'Ao', k: 'name' }, { t: 'Sinh khối kg', k: 'biomass', n: 0 }, { t: 'Nhu cầu', k: 'demand', n: 2 }, { t: 'Cần (×an toàn)', k: 'need', n: 2 }, { t: 'Quạt', k: 'sFan', n: 2 }, { t: 'Nano', k: 'sAir', n: 2 }, { t: 'Tổng cấp', k: 'total', n: 2 }, { t: '', f: x => verdict(x.ok) }], r.o2rows, { compact: true }), h('p', { class: 'muted small' }, 'Đơn vị kg O₂/h. Nhu cầu = sinh khối × thức ăn % × O₂/kg thức ăn / 24.')),
+        card('3. Điện năng', kv([['Công suất lắp đặt', fmt(e.kw, 1) + ' kW'], ['Điện năng / ngày', fmt(e.day, 0) + ' kWh'], ['Điện năng / vụ (' + e.days + ' ngày)', fmt(e.kwh, 0) + ' kWh'], ['Chi phí điện / vụ', fmt(e.cost, 0) + ' đ'], ['Điện năng / năm', fmt(e.year, 0) + ' kWh'], ['Sản lượng / vụ', fmt(e.prod, 0) + ' kg'], ['kWh / kg tôm', fmt(e.kwhPerKg, 2)], ['Chi phí điện / kg tôm', fmt(e.costPerKg, 0) + ' đ']])),
+        card('4. Bơm cấp theo tuyến', table([{ t: 'Tuyến', k: 'name' }, { t: 'Cỡ', k: 'sizeLabel' }, { t: 'L m', k: 'length', n: 0 }, { t: 'Q m³/h', k: 'q', n: 0 }, { t: 'H tĩnh m', k: 'hs', n: 2 }, { t: 'Tổn thất m', k: 'hf', n: 2 }, { t: 'H m', k: 'h', n: 2 }, { t: 'kW', k: 'kw', n: 2 }, { t: 'Bơm đề nghị', f: p => p.error || (p.pick ? p.pick[0] : 'không có') }], r.pumps, { compact: true }),
+          po ? kv([['Trạm', `${po.station} — ${po.model}`], ['Điểm làm việc', `Q = ${fmt(po.q, 0)} m³/h, H = ${fmt(po.h, 2)} m`], ['Cột áp đóng van', fmt(po.hs, 2) + ' m → ống PN' + po.pn], ['NPSH có / cần', h('span', null, `${fmt(po.npsha, 2)} / ${fmt(po.npshr, 2)} m `, verdict(po.npshOk))]]) : null),
+      ),
+      h('div', null,
+        card('5. Chất thải / bùn mỗi vụ', kv([['Sản lượng', fmt(ws.prod, 0) + ' kg'], ['Thức ăn (FCR)', fmt(ws.feed, 0) + ' kg'], ['Bùn khô', fmt(ws.dry, 0) + ' kg'], ['Bùn ướt (~2% chất khô)', fmt(ws.wet, 1) + ' m³'], ['Nitơ thải', fmt(ws.nitrogen, 0) + ' kg'], ['Ao lắng bùn', ws.vBun ? h('span', null, `${fmt(ws.vBun, 0)} m³ = ${fmt(ws.cyclesStored, 1)} vụ `, verdict(ws.ok)) : 'chưa có']])),
+        card('6. Đào đắp', kv([['Đào', fmt(ea.cut, 0) + ' m³'], ['Đắp', fmt(ea.fill, 0) + ' m³'], ['Đất cần (× đầm nén ' + ru.compact + ')', fmt(ea.need, 0) + ' m³'], ['Cân bằng', h('b', null, ea.balance >= 0 ? `dư ${fmt(ea.balance, 0)} m³` : `thiếu ${fmt(-ea.balance, 0)} m³ (mua thêm đất)`)]]),
+          table([{ t: 'Ao', k: 'name' }, { t: 'Đào m³', k: 'cut', n: 1 }, { t: 'Đắp m³', k: 'fill', n: 1 }], r.ponds, { compact: true })),
+        card('7. Phụ tải & cáp (9.0)', table([{ t: 'Tuyến', k: 'name' }, { t: '→', k: 'to' }, { t: 'kW', k: 'kw', n: 1 }, { t: 'Ib A', k: 'ib', n: 1 }, { t: 'CB A', k: 'In', n: 0 }, { t: 'Cáp', k: 'cable' }, { t: 'Iz·k', k: 'izk', n: 0 }, { t: 'dU %', k: 'du', n: 2 }, { t: 'Bảo vệ', k: 'device' }, { t: '', f: f => verdict(f.ok) }], r.feeders, { compact: true })),
+        card('8. Rãnh chôn ống / cáp', table([{ t: 'Mạng', f: ([k]) => C.net(k).label }, { t: 'L m', f: ([, t]) => t.length, n: 0 }, { t: 'Đào m³', f: ([, t]) => t.cut, n: 1 }, { t: 'Cát m³', f: ([, t]) => t.sand, n: 1 }, { t: 'Lấp m³', f: ([, t]) => t.backfill, n: 1 }, { t: 'Co / tê', f: ([, t]) => `${t.fittings.elbow} / ${t.fittings.tee}` }], Object.entries(r.trench), { compact: true })),
+        card('Hệ số tính toán', h('details', null, h('summary', null, 'Sửa hệ số (' + C.CALC_FIELDS.length + ')'),
+          groups.map(g => grp(g, C.CALC_FIELDS.filter(f => f[5] === g).map(f => field(f[4], numInput(ru, f[0], (o, k, v) => { if (v < f[2] || v > f[3]) return toast(`${f[4]}: ngoài khoảng ${f[2]} .. ${f[3]}`, 'bad'); app.commit(o, k, v); }), `Mặc định ${f[1]}; khoảng ${f[2]} .. ${f[3]}`)))),
+          btn('Khôi phục mặc định', () => app.mutate(() => { s.rules = C.calcDefaults(); }, 'Đã khôi phục hệ số mặc định')))),
+        card('Thủy lực ống siphon (chung)', grp('Giả thiết', N(app, s.hydro, 'hours', 'Thời gian tháo cạn', 'h'), N(app, s.hydro, 'factor', 'Hệ số k', ''), S(app, s.hydro, 'method', 'Phương pháp', [[0, 'Manning (chảy không áp)'], [1, 'Darcy-Weisbach (có áp)']], { number: true }),
+          S(app, s.hydro, 'family', 'Họ ống', [[0, 'PVC-U'], [1, 'HDPE PE100']], { number: true }), N(app, s.hydro, 'pn', 'PN tối thiểu', 'bar'), N(app, s.hydro, 'rough', 'n Manning', ''), N(app, s.hydro, 'fill', 'y/D tối đa', ''), N(app, s.hydro, 'vmax', 'v tối đa', 'm/s'), N(app, s.hydro, 'head', 'Cột nước sẵn có (Darcy)', 'm'))),
+      )),
+  ];
+}
+
+// ============ 8. VẬT TƯ ============
+function bom(app) {
+  const s = app.state, r = app.result, B = s.bom, mode = app._bomMode || (app._bomMode = { v: 'sum' });
+  const rows = mode.v === 'sum' ? r.bomSummary : r.bom;
+  return [
+    head('Bảng thống kê vật tư', 'Bạt, hố siphon, ống, hố ga, tuyến, thiết bị, rãnh — có hao hụt (TAOAOBOM + TAOAOHO).', btn('Xuất Excel', () => app.exportAs('xlsx'), 'primary'), btn('Xuất CSV', () => app.exportAs('csv'))),
+    grp('Thiết lập vật tư', T(app, B, 'linerMaterial', 'Vật liệu bạt'), T(app, B, 'linerSpec', 'Quy cách bạt'), N(app, B, 'linerWaste', 'Hao hụt bạt', '%'), T(app, B, 'pipeMaterial', 'Vật liệu ống'), N(app, B, 'pipeWaste', 'Hao hụt ống', '%'),
+      S(app, B, 'pitType', 'Hố siphon', [[0, 'Composite (đếm cái)'], [1, 'Bê tông (m³)']], { number: true }), N(app, B, 'pitWall', 'Dày thành hố BT', 'mm'), N(app, B, 'pitBase', 'Dày đáy hố BT', 'mm'), field('Tính bạt lót hố siphon', checkInput(B, 'pitLiner', app.commit)),
+      T(app, B, 'gaMaterial', 'Vật liệu hố ga'), S(app, B, 'wallStructure', 'Kết cấu thành ao', Object.entries(C.WALL_STRUCTURES)), N(app, B, 'wallThickness', 'Dày kết cấu thành (0 = bỏ)', 'mm'),
+      N(app, B, 'auxLinerAnchor', 'Neo bạt ao phụ trợ', 'mm'), N(app, B, 'auxWall', 'Dày tường ao phụ trợ BT', 'mm')),
+    card('Bảng vật tư', h('div', { class: 'row' }, h('div', { class: 'seg' }, [['sum', 'Tổng hợp'], ['det', 'Chi tiết theo ao / hạng mục']].map(([k, t]) => h('button', { type: 'button', class: mode.v === k ? 'on' : '', onclick: () => { mode.v = k; app.render(); } }, t)))),
+      table([{ t: 'STT', f: (x, i) => i + 1 }, { t: 'Hạng mục', k: 'item' }, { t: 'Vật liệu', k: 'material' }, { t: 'Quy cách', k: 'spec' }, { t: 'ĐV', k: 'unit' }, { t: 'KL tịnh', k: 'net', n: 2 }, { t: 'HH %', k: 'waste', n: 0 }, { t: 'KL đặt hàng', k: 'order', n: 2 }, { t: 'Nguồn', k: 'source' }, { t: 'Cơ sở tính', k: 'basis', cls: 'small' }], rows)),
+  ];
+}
+
+// ============ 9. KIỂM TRA ============
+function check(app) {
+  const r = app.result, find = name => {
+    const s = app.state;
+    if (s.culture.some(p => p.name === name)) return { type: 'culture', name };
+    if (s.aux.some(p => p.name === name)) return { type: 'aux', name };
+    if (s.gas.some(p => p.name === name)) return { type: 'ga', name };
+    if (s.lines.some(p => p.name === name)) return { type: 'line', name };
+    if (s.ditches.some(p => p.name === name)) return { type: 'ditch', name };
+    if (s.equipment.some(p => p.name === name)) return { type: 'eq', name };
+    return null;
+  };
+  const list = [...r.issues].sort((a, b) => (a.sev === 'LỖI' ? 0 : 1) - (b.sev === 'LỖI' ? 0 : 1));
+  return [
+    head('Kiểm tra thiết kế', 'Tổng hợp lỗi (phải sửa) và cảnh báo (nên xem xét) từ tất cả các bước (TFKIEMTRA).'),
+    h('div', { class: 'kpis' }, h('div', { class: 'kpi ' + (r.counts.error ? 'bad' : 'ok') }, h('b', null, r.counts.error), h('span', null, 'Lỗi')), h('div', { class: 'kpi ' + (r.counts.warn ? 'warn' : 'ok') }, h('b', null, r.counts.warn), h('span', null, 'Cảnh báo')),
+      h('div', { class: 'kpi' }, h('b', null, r.lines.filter(l => !l.errors).length + '/' + r.lines.length), h('span', null, 'Tuyến đạt')), h('div', { class: 'kpi' }, h('b', null, r.o2rows.filter(x => x.ok).length + '/' + r.o2rows.length), h('span', null, 'Ao đủ oxy'))),
+    list.length ? card('Danh sách', table([{ t: 'Mức', f: i => sev(i.sev) }, { t: 'Đối tượng', k: 'where' }, { t: 'Nội dung', k: 'msg' }], list, { onRow: i => { const ref = find(i.where); if (ref) app.select(ref); else if (i.where === 'Dự án') app.go('project'); else app.go('calc'); } })) : note('✔ Thiết kế không có lỗi hay cảnh báo.', 'ok'),
+    r.chains.length ? card('Trình tự cao độ mực nước', h('ul', { class: 'lines' }, r.chains.map(c => h('li', null, c.ok ? '✔ ' : '✘ ', c.text, c.ok ? '' : ' — đoạn này cần bơm')))) : null,
+  ];
+}
+
+// ============ 10. HỒ SƠ ============
+function report(app) {
+  const r = app.result, s = app.state;
+  const item = (icon, title, desc, kind, primary) => h('div', { class: 'exp' }, h('div', { class: 'exp-ic' }, icon), h('div', null, h('b', null, title), h('p', null, desc)), btn('Xuất', () => app.exportAs(kind), primary ? 'primary' : ''));
+  return [
+    head('Hồ sơ thiết kế', 'Xuất toàn bộ hồ sơ: thuyết minh tính toán (PDF), bản vẽ (DXF cho AutoCAD), bảng tính (Excel).'),
+    r.counts.error ? note(`Thiết kế còn ${r.counts.error} lỗi — hồ sơ vẫn xuất được nhưng sẽ ghi rõ các lỗi trong phần Kiểm tra.`, 'warn') : null,
+    h('div', { class: 'exports' },
+      item('📄', 'Thuyết minh tính toán (PDF)', 'Bìa, thông tin dự án, ao nuôi, ao phụ trợ, hố ga, thiết bị, mạng tuyến, tính toán farm, vật tư, kiểm tra, bản vẽ mặt bằng và chi tiết. Mở bản in rồi chọn "Lưu dạng PDF".', 'pdf', true),
+      item('📐', 'Bản vẽ AutoCAD (DXF)', 'Mặt bằng tổng thể theo lớp FARM_*, mặt bằng + mặt cắt ao điển hình, mặt cắt ao phụ trợ và hố ga, bảng thống kê, khung tên. Đơn vị mm.', 'dxf'),
+      item('📊', 'Bảng tính Excel (XLSX)', 'Các sheet: Dự án, Ao nuôi, Ao phụ trợ, Hố ga, Thiết bị, Tuyến, Rãnh, Tính toán, Vật tư chi tiết / tổng hợp, Kiểm tra.', 'xlsx'),
+      item('🌐', 'Thuyết minh HTML', 'Bản thuyết minh dạng trang web để gửi email / lưu trữ.', 'html'),
+      item('🧾', 'Vật tư CSV', 'Bảng vật tư tổng hợp dạng CSV (mở bằng Excel).', 'csv'),
+      item('💾', 'Dữ liệu dự án (JSON)', 'Lưu toàn bộ dữ liệu để mở lại sau bằng Tệp → Mở dự án.', 'json'),
+    ),
+    card('Thống kê nhanh', kv([
+      ['Ao nuôi', `${r.culturePonds.length} ao, S nước ${fmt(r.culturePonds.reduce((t, p) => t + (p.area || 0), 0), 0)} m², V ${fmt(r.culturePonds.reduce((t, p) => t + (p.volume || 0), 0), 0)} m³`],
+      ['Ao phụ trợ', `${r.auxPonds.length} ao, V ${fmt(r.auxPonds.reduce((t, p) => t + (p.volume || 0), 0), 0)} m³`],
+      ['Bạt lót', fmt(r.bomSummary.filter(b => b.item.startsWith('Bạt')).reduce((t, b) => t + b.order, 0), 0) + ' m² (đặt hàng)'],
+      ['Tuyến', `${r.lines.length} tuyến, ${fmt(r.lines.reduce((t, l) => t + l.length, 0), 0)} m`],
+      ['Công suất điện', fmt(r.schedule.kwTotal, 1) + ' kW'], ['Lỗi / cảnh báo', `${r.counts.error} / ${r.counts.warn}`],
+    ])),
+  ];
+}
+export { cultureDefaults, gaDefaults, ditchDefaults };
