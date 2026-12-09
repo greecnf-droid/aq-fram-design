@@ -14,7 +14,7 @@ import { buildingNeeds, autoBuildings, btype, isLean, buildingLabel } from './bu
 import { priceDefaults, econDefaults, productionPlan, capex, finance } from './economics.js';
 import { perimeter as polyPerimeter } from './geom.js';
 
-export const APP = { name: 'AQ FRAM DESIGN', version: '2.0.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
+export const APP = { name: 'AQ FRAM DESIGN', version: '2.1.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
 
 export function cultureDefaults(name = 'NUO01', x = 0, y = 0) {
   return {

@@ -5,6 +5,7 @@ Nội dung tính toán chuyển đầy đủ từ bộ AutoLISP **TAOAO 9.1 / TA
 hố ga, ao phụ trợ, thiết bị, mạng tuyến, tính toán farm, vật tư, kiểm tra) và được kiểm thử theo bộ `TAOAOTEST`.
 Bản **2.0** bổ sung khu đất (ranh giới, địa hình, lũ, nước ngầm, địa chất, nước mưa), công trình phụ trợ, kế hoạch sản xuất,
 khái toán đầu tư – hiệu quả kinh tế, an toàn sinh học, 7 dự án mẫu cho các trường hợp farm thực tế và bộ bản vẽ 7 tờ.
+Bản **2.1** thêm **chế độ Tối giản** cho hộ nhỏ: 3 ao phụ trợ gộp, công trình gộp, so sánh vốn với chế độ Đầy đủ.
 Đánh giá khả năng, các trường hợp và giới hạn: [docs/danh-gia-nang-cap_01.md](docs/danh-gia-nang-cap_01.md).
 
 - **Dùng trực tuyến:** https://greecnf-droid.github.io/aq-fram-design/
@@ -15,7 +16,7 @@ khái toán đầu tư – hiệu quả kinh tế, an toàn sinh học, 7 dự �
 
 | Bước | Nội dung |
 |---|---|
-| 1. Dự án | Thông tin chung, thủy văn (Z đất, triều), mô hình nuôi 1–3 giai đoạn, công nghệ oxy, sản lượng |
+| 1. Dự án | Thông tin chung, thủy văn (Z đất, triều), mô hình nuôi 1–3 giai đoạn, công nghệ oxy, sản lượng; chế độ bố trí Tự động / Đầy đủ / Tối giản |
 | 2. Khu đất | Ranh giới (vẽ hoặc nhập tọa độ), khoảng lùi, điểm cao độ (nội suy IDW), san nền, lũ / triều cường, nước ngầm, địa chất (6 loại đất), mưa → rãnh thoát, điều kiện cơ sở nuôi, thông tin còn thiếu |
 | 3. Ao nuôi | Ao tròn / chữ nhật bo góc / đa giác; mái, dốc đáy, bạt loe, cụp mép; hố siphon; ống siphon Bình Minh; tạo lưới ao |
 | 4. Ao phụ trợ | 9 loại: chứa, lắng, lọc, xử lý, sẵn sàng, lắng bùn, lắng thải, xử lý thải, xử lý cuối; tự lót bạt và tăng mái theo địa chất |
@@ -24,7 +25,7 @@ khái toán đầu tư – hiệu quả kinh tế, an toàn sinh học, 7 dự �
 | 7. Công trình | Kho thức ăn / hóa chất, nhà máy thổi / bơm / máy phát, trạm biến áp, phòng kiểm nghiệm, nhà điều hành, nhà ở, nhà ăn, khu khử trùng, sân phơi bùn, xưởng — tính theo quy mô, tự bố trí |
 | 8. Tuyến & rãnh | Cấp áp lực, tự chảy, thải, xả, khí, điện 3 pha; rãnh hình thang Manning; rãnh thoát mưa theo ranh giới |
 | 9. Tính toán | Cân bằng nước, oxy, điện năng, bơm (điểm làm việc, NPSH, PN), chất thải, đào đắp, phụ tải cáp, rãnh chôn ống |
-| 10. Kinh tế | Kế hoạch sản xuất (cân đối giai đoạn, lịch năm), khái toán đầu tư theo đơn giá sửa được, chi phí vận hành, doanh thu, hoàn vốn, độ nhạy |
+| 10. Kinh tế | So sánh Đầy đủ / Tối giản, kế hoạch sản xuất (cân đối giai đoạn, lịch năm), khái toán đầu tư theo đơn giá sửa được, chi phí vận hành, doanh thu, hoàn vốn, độ nhạy |
 | 11. Vật tư | Bảng chi tiết và tổng hợp có hao hụt |
 | 12. Kiểm tra | Toàn bộ lỗi / cảnh báo, thông tin còn thiếu, an toàn sinh học |
 | 13. Hồ sơ | Thuyết minh 19 chương (PDF), bộ bản vẽ DXF 7 tờ KT-01…KT-07, Excel 17 sheet, HTML, CSV, JSON |
@@ -51,7 +52,7 @@ Tạo lại bản offline: `python tools/bundle.py`.
 
 ## Kiểm thử
 
-- `tests/core.test.js`: 95 bài, chuyển từ `TAOAOTEST` với cùng giá trị chuẩn và sai số, cộng thêm các bài cho thiết kế tự động,
+- `tests/core.test.js`: 99 bài, chuyển từ `TAOAOTEST` với cùng giá trị chuẩn và sai số, cộng thêm các bài cho thiết kế tự động,
   khu đất, công trình, kinh tế, xuất hồ sơ và từng dự án mẫu (0 lỗi, đủ 19 chương, đủ 7 tờ bản vẽ).
 - GitHub Actions (`.github/workflows/ci.yml`) chạy `node tests/run-node.mjs`, đóng gói bản offline, kiểm tra cú pháp,
   rồi triển khai GitHub Pages (nhánh `gh-pages`) sau mỗi lần đẩy lên `main`.

@@ -1,6 +1,6 @@
 # AQ FRAM DESIGN — Đánh giá khả năng thiết kế farm tôm thực tế và nâng cấp 2.0
 
-Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.0.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 95 bài kiểm thử.
+Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.1.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 99 bài kiểm thử.
 
 ## 1. Câu hỏi và cách kiểm tra
 
@@ -41,7 +41,7 @@ Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.0.0 · Phạm vi: toàn 
 | **Nguồn nước** | Nước biển / cửa sông, sông / kênh, giếng khoan, ao chứa có sẵn | ✅ | ✅ | Có sẵn từ TAOFARM |
 | | Cửa xả dưới triều cao | ✅ | ✅ | Cảnh báo cần van 1 chiều / cửa phai (mọi mẫu đều có cảnh báo này — đúng thực tế ven biển) |
 | | Chưa có phân tích nước nguồn | ❌ | ✅ | Đưa vào danh sách thông tin còn thiếu |
-| **Quy mô** | Hộ nhỏ 2–4 ao | ✅ | ⚠ | Thiết kế được; khái toán cho thấy **hoàn vốn ~40 năm** nếu đầu tư đủ 9 ao phụ trợ và 13 công trình → nên gộp ao phụ trợ |
+| **Quy mô** | Hộ nhỏ 2–4 ao | ✅ | ✅ | **Chế độ Tối giản** (tự bật khi ≤ 6 ao nuôi và ≤ 3.000 m² mặt nước): 3 ao phụ trợ gộp, công trình gộp — vốn giảm 33 % (mục 9) |
 | | Trang trại 6–15 ao | ✅ | ✅ | Mẫu chuẩn, 3 giai đoạn, ao đất lót bạt |
 | | Farm lớn 20–40 ao | ⚠ | ✅ | Ghép máy phát song song, hố ga theo cụm, trạm biến áp theo tải |
 | | Farm > 200 ao / nhiều khu | ❌ | ⚠ | Giới hạn 200 ao / lần tạo lưới; nên chia khu, mỗi khu một dự án |
@@ -109,7 +109,7 @@ Ngoài ra kỹ sư nên kiểm tra lại các giả thiết mặc định: đơn
 
 ## 7. Giới hạn còn lại và đề xuất
 
-1. **Hộ nhỏ:** kế hoạch ao phụ trợ luôn đủ 9 loại nên đầu tư lớn so với 4 ao (hoàn vốn ~40 năm). Đề xuất: chế độ “tối giản” gộp chứa + lắng, lắng thải + xử lý.
+1. **Hộ nhỏ:** đã có chế độ Tối giản (mục 9). Kể cả khi tối giản, farm 4 ao D20 một giai đoạn vẫn lỗ khoảng 93 triệu đồng/vụ khi tính khấu hao (hoàn vốn ~26 năm): quy mô này chỉ hiệu quả nếu tận dụng hạ tầng có sẵn hoặc tăng mật độ, số vụ.
 2. **Bố trí tự động** theo lưới chữ nhật; chưa tối ưu xếp ao theo ranh giới méo hoặc tránh vùng cấm.
 3. **Kết cấu:** khung ao tròn, hố ga, bể BT mới có khối lượng, chưa tính bền.
 4. **Đối tượng nuôi khác, RAS, điện mặt trời, oxy lỏng:** chưa có mô hình tính.
@@ -121,7 +121,7 @@ Ngoài ra kỹ sư nên kiểm tra lại các giả thiết mặc định: đơn
 | Mẫu | Ao nuôi / ương | Ao phụ trợ | Hố ga | Công trình | Lỗi | Cảnh báo | Đầu tư (tỷ đ) | Sản lượng / năm (kg) | Hoàn vốn (năm) |
 |---|---|---|---|---|---|---|---|---|---|
 | Mẫu chuẩn 2 giai đoạn | 8 | 9 | 3 | 14 | 0 | 1 | 8,85 | 38.938 | 5,2 |
-| Hộ nhỏ 4 ao D20 | 4 | 9 | 1 | 13 | 0 | 1 | 4,82 | 6.808 | 40,1 |
+| Hộ nhỏ 4 ao D20 (tối giản tự động) | 4 | 3 | 1 | 6 | 0 | 1 | 3,22 | 6.808 | 26,3 |
 | 3 giai đoạn | 15 | 9 | 6 | 14 | 0 | 1 | 11,32 | 44.500 | 6,2 |
 | Ao đất lót bạt chữ nhật | 9 | 9 | 4 | 14 | 0 | 1 | 9,70 | 42.565 | 5,5 |
 | Farm lớn 28 ao | 30 | 9 | 9 | 14 | 0 | 1 | 41,69 | 223.778 | 4,0 |
@@ -130,4 +130,30 @@ Ngoài ra kỹ sư nên kiểm tra lại các giả thiết mặc định: đơn
 
 Cảnh báo chung của mọi mẫu: cửa xả thấp hơn triều cao, cần van một chiều / cửa phai (đúng với farm ven biển). Mẫu tôm sú thêm cảnh báo không dùng lưới chắn chim (cố ý tắt để minh họa).
 
-Kiểm thử tự động: **95/95 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
+Kiểm thử tự động: **99/99 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
+
+## 9. Chế độ bố trí Tối giản (bản 2.1)
+
+Chọn ở bước **Dự án → Chế độ bố trí**: *Tự động* (mặc định — tối giản khi ≤ 6 ao nuôi **và** ≤ 3.000 m² mặt nước), *Đầy đủ*, *Tối giản*. Đổi chế độ sẽ thiết kế lại ao phụ trợ, trạm, tuyến, công trình (hoàn tác được).
+
+| Hạng mục | Đầy đủ | Tối giản |
+|---|---|---|
+| Ao phụ trợ | 9 ao: chứa, lắng, lọc, xử lý, sẵn sàng, lắng bùn, lắng thải, xử lý thải, xử lý cuối | 3 ao: **chứa + lắng (3 vách ngăn) + lọc**; **xử lý + sẵn sàng**; **lắng + xử lý thải** — bùn ra sân phơi |
+| Thể tích | Theo TAOFARM | Vẫn đảm bảo: dự trữ ≥ số ngày cấp, nước đã xử lý ≥ ao nuôi lớn nhất, lưu thải ≥ HRT, nhận được nước xả thu hoạch |
+| Công trình | Mỗi loại một nhà | Gộp: nhà điều hành + ở + ăn + phòng kiểm nghiệm (× 0,8); kho thức ăn + kho hóa chất (vách ngăn) + dụng cụ (× 0,9); nhà máy chung máy phát + thổi + bơm (× 0,85); cổng khử trùng + bảo vệ |
+| An toàn sinh học | 15 điều kiện | Vẫn đạt cả 15 (kho hóa chất, phòng kiểm nghiệm là phòng riêng trong nhà gộp) |
+
+Bước **Kinh tế → So sánh Đầy đủ / Tối giản** thiết kế thử cả hai chế độ trên bản sao dự án và so sánh. Kết quả mẫu hộ nhỏ 4 ao D20:
+
+| Chỉ tiêu | Đầy đủ | Tối giản | Chênh lệch |
+|---|---|---|---|
+| Số ao phụ trợ | 9 | 3 | −6 |
+| Mặt nước ao phụ trợ | 2.125 m² | 1.086 m² | −48,9 % |
+| Số công trình / diện tích xây dựng | 13 / 235 m² | 6 / 213 m² | −7 / −9,3 % |
+| Diện tích khu đất | 43.577 m² | 24.025 m² | −44,9 % |
+| Tổng đầu tư | 4,82 tỷ đ | 3,22 tỷ đ | **−33,2 %** |
+| Chi phí / vụ | 433 tr.đ | 366 tr.đ | −15,6 % |
+| Hoàn vốn | 40,1 năm | 26,3 năm | −13,8 năm |
+| Lỗi / hạng mục cân bằng nước không đạt | 0 / 0 | 0 / 0 | — |
+
+Hạn chế: ao gộp chứa – lắng – lọc trong một ao kém linh hoạt khi cần cách ly xử lý một lô nước; với farm từ 7 ao trở lên nên dùng chế độ Đầy đủ.
