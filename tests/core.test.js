@@ -285,9 +285,9 @@ test('Rãnh ngược chiều vẽ: đảo điểm; Q tk 2000 > Q max; độ cao 
 test('Dự án mẫu: tính toán toàn bộ không lỗi chương trình, đủ ao, hố ga, tuyến, vật tư', () => {
   const s = sampleState(), r = computeAll(s);
   ok(typeof r.project === 'object', String(r.project));
-  ok(r.culturePonds.length === 6 && r.culturePonds.every(p => !p.error), 'ao nuôi lỗi');
+  ok(r.culturePonds.length === 8 && r.culturePonds.filter(p => p.role === 'UONG').length === 2 && r.culturePonds.every(p => !p.error), 'ao nuôi lỗi: ' + r.culturePonds.length);
   ok(r.auxPonds.length === 9 && r.auxPonds.every(p => !p.error), 'ao phụ trợ lỗi: ' + r.auxPonds.filter(p => p.error).map(p => p.error).join(';'));
-  ok(r.gas.filter(g => !g.error).length === 2, 'hố ga lỗi: ' + r.gas.map(g => g.error).join(';'));
+  ok(r.gas.length >= 2 && r.gas.every(g => !g.error), 'hố ga lỗi: ' + r.gas.map(g => g.error).join(';'));
   ok(r.lines.length > 10 && r.bom.length > 20 && r.water && r.energy && r.waste);
   ok(r.equipList.some(e => e.kind === 'PHAT') && r.equipList.some(e => e.kind === 'BOM'));
 });
@@ -315,12 +315,70 @@ test('Xuất DXF R12: có HEADER, bảng LAYER FARM_*, thực thể và EOF', ()
   const s = sampleState(), d = exportDxf(computeAll(s), s);
   ok(d.startsWith('0\r\nSECTION\r\n2\r\nHEADER') && d.trimEnd().endsWith('EOF') && d.includes('FARM_AO') && d.includes('POLYLINE') && d.includes('\U+1EA0'.slice(0, 3)));
 });
-test('Xuất Excel: 12 sheet, ZIP hợp lệ (chữ ký PK)', async () => {
+test('Xuất Excel: 17 sheet, ZIP hợp lệ (chữ ký PK)', async () => {
   const s = sampleState(), r = computeAll(s), b = exportXlsx(r, s), u = new Uint8Array(await b.arrayBuffer());
-  ok(sheets(r, s).length === 12 && u[0] === 0x50 && u[1] === 0x4b && b.size > 20000, `size ${b.size}`);
+  ok(sheets(r, s).length === 17 && u[0] === 0x50 && u[1] === 0x4b && b.size > 20000, `size ${b.size}`);
 });
-test('Thuyết minh: đủ 11 chương, bản vẽ SVG nhúng; CSV vật tư có tiêu đề', () => {
+test('Thuyết minh: đủ 19 chương, mục lục khớp, bản vẽ SVG nhúng; CSV vật tư có tiêu đề', () => {
   const s = sampleState(), r = computeAll(s), html = reportHtml(r, s);
-  ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].every(n => html.includes(`id="c${n}"`)) && (html.match(/<svg/g) || []).length >= 5);
+  ok(Array.from({ length: 19 }, (_, i) => i + 1).every(n => html.includes(`id="c${n}"`) && html.includes(`href="#c${n}"`)) && !html.includes('id="c20"') && (html.match(/<svg/g) || []).length >= 6);
+  ok(['Khu đất', 'Công trình phụ trợ', 'Kế hoạch sản xuất', 'Khái toán', 'An toàn sinh học', 'vận hành', 'Danh mục bản vẽ', 'KT-07'].every(t => html.includes(t)));
   ok(bomCsv(r).includes('Hạng mục;Vật liệu'));
+});
+
+// ---- v2: khu đất, công trình, kinh tế, các trường hợp farm thực tế ----
+import * as S from '../js/core/site.js';
+import * as B from '../js/core/buildings.js';
+import * as EC from '../js/core/economics.js';
+import { TEMPLATES, designAll, balanceStages } from '../js/core/project.js';
+test('Khu đất: nội suy IDW đúng tại điểm khảo sát và nằm giữa các điểm', () => {
+  const L = [[0, 0, 1000], [100000, 0, 2000]];
+  ok(S.groundAt(L, 0, 0) === 1000 && S.groundAt(L, 100000, 0) === 2000);
+  const z = S.groundAt(L, 50000, 0); ok(z > 1400 && z < 1600, z);
+  eq(S.parseLevels('0 0 800\n10 20 900').length, 2);
+});
+test('Khu đất: chồng lấn đa giác, thu nhỏ ranh giới, khoảng cách tới cạnh', () => {
+  const A = S.rectPts(0, 0, 10, 10), Bq = S.rectPts(8, 0, 10, 10), Cq = S.rectPts(30, 0, 10, 10);
+  ok(S.polysOverlap(A, Bq) && !S.polysOverlap(A, Cq));
+  const sq = [[0, 0], [100, 0], [100, 100], [0, 100]], ins = S.insetPoly(sq, 10);
+  ok(Math.abs(Math.abs(G.polyArea(ins)) - 6400) < 1, G.polyArea(ins));
+  near(S.edgeDist([50, 30], sq), 30, 1e-9);
+});
+test('Nước mưa: Q = C·i·A (phương pháp hợp lý), rãnh đủ tải', () => {
+  const s = newState(); const st = S.stormwater(s, 10000);
+  near(st.q, 0.6 * 0.1 * 10000 / 3600, 1e-9); ok(D.trapManning(st.b / 1000, st.y, 1, 0.001, 0.025) >= st.q);
+});
+test('Công trình: máy biến áp chọn cỡ chuẩn ≥ nhu cầu; nhân sự theo số ao', () => {
+  const t = B.transformer(100); ok(t.kva >= t.need && B.TBA_SIZES.includes(t.kva));
+  const e = EC.econDefaults(), a = B.staffing(24, e); eq(a.workers, 6); ok(a.total >= a.workers + 1);
+});
+test('Dự án mẫu: đủ công trình phụ trợ, có ranh giới, khái toán và hiệu quả hợp lý', () => {
+  const s = sampleState(), r = computeAll(s);
+  ok(s.site.boundary.length >= 3 && s.buildings.length >= 8, s.buildings.length);
+  ok(r.buildingNeeds.list.every(n => s.buildings.some(b => b.type === n.type)));
+  ok(r.capex.total > 1e9 && r.capex.lines.every(x => x.amount >= 0));
+  ok(r.finance.prod > 0 && r.finance.opex > 0 && r.finance.scenarios.length === 6);
+  ok(r.plan.flow.every(x => x.ratio == null || x.ratio >= 1));
+});
+test('Kế hoạch SX: số vụ vượt khả năng → cảnh báo', () => {
+  const s = sampleState(); s.project.cycles = 6; const r = computeAll(s);
+  ok(r.issues.some(i => i.where === 'Kế hoạch sản xuất'));
+});
+test('Khu đất: ao nằm ngoài ranh giới → LỖI; lũ cao hơn bờ → cảnh báo', () => {
+  const s = sampleState(); s.site.boundary = [[0, 0], [10000, 0], [10000, 10000], [0, 10000]];
+  ok(computeAll(s).issues.some(i => i.sev === 'LỖI' && /ngoài ranh giới/.test(i.msg)));
+  const s2 = sampleState(); s2.site.flood = 5000; ok(computeAll(s2).issues.some(i => i.where === 'Khu đất' || /lũ/.test(i.msg)));
+});
+test('Địa chất đất phèn / cát: ao phụ trợ tự lót bạt và mái ≥ khuyến nghị', () => {
+  const s = sampleState(); s.site.soil = 2; s.aux = []; designAll(s);
+  ok(s.aux.filter(a => a.construction !== 2).every(a => a.construction === 1 && a.slope >= S.SOILS[2].slope), JSON.stringify(s.aux.map(a => [a.construction, a.slope])));
+});
+test('Cân đối giai đoạn: thiếu ao ương → tự thêm ao đến khi đủ con giống', () => {
+  const s = sampleState(); s.culture = s.culture.filter(p => p.role !== 'UONG' || p.name.endsWith('01'));
+  const n = balanceStages(s); ok(n >= 1, n); ok(computeAll(s).plan.flow.every(x => x.ratio == null || x.ratio >= 1));
+});
+for (const t of TEMPLATES) test(`Trường hợp "${t.label}": thiết kế tự động 0 lỗi, xuất đủ hồ sơ`, () => {
+  const s = t.build(), r = computeAll(s);
+  ok(r.counts.error === 0, r.issues.filter(i => i.sev === 'LỖI').map(i => i.where + ': ' + i.msg).join(' | '));
+  ok(reportHtml(r, s).includes('id="c19"') && exportDxf(r, s).includes('KT-07') && sheets(r, s).length >= 15);
 });

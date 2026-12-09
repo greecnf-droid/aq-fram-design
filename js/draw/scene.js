@@ -4,6 +4,8 @@ import * as C from '../core/catalog.js';
 import { sectionProfile, floorDepth, pipeInvert, radiusAt } from '../core/geom.js';
 import { fanPositions, lineOffsets } from '../core/equipment.js';
 import { baffles, levee } from '../core/farm.js';
+import { btype } from '../core/buildings.js';
+import { insetPoly } from '../core/site.js';
 
 export const LAYERS = {
   AO: { name: 'FARM_AO', color: '#0b5d7a', aci: 5 }, CHAN: { name: 'FARM_AO_CHANMAI', color: '#5f8fa3', aci: 8 },
@@ -15,6 +17,8 @@ export const LAYERS = {
   DIM: { name: 'FARM_DIM', color: '#555', aci: 8 }, KHUNG: { name: 'FARM_KHUNG', color: '#0f2433', aci: 7 },
   DAT: { name: 'FARM_DAT', color: '#8d6e4a', aci: 33 }, QUAT: { name: 'FARM_QUAT', color: '#d35400', aci: 30 },
   NANO: { name: 'FARM_NANO', color: '#00a3c4', aci: 4 },
+  RG: { name: 'FARM_RANHGIOI', color: '#c0392b', aci: 1 }, NHA: { name: 'FARM_CONGTRINH', color: '#6d4c41', aci: 32 },
+  CD: { name: 'FARM_CAODO', color: '#7f8c8d', aci: 8 },
 };
 for (const n of C.NETS) LAYERS['NET_' + n.code] = { name: n.layer, color: n.color, aci: n.aci };
 
@@ -112,12 +116,30 @@ export function sitePlan(r, s, opt = {}) {
   }
   // rãnh
   for (const d of s.ditches) {
-    if (!d.pts || d.pts.length < 2) continue;
+    if (!d.pts || d.pts.length < 2 || !on('ditch')) continue;
     const ref = { type: 'ditch', name: d.name }, top = (Number(d.b) + 2 * Number(d.m) * Number(d.h)) / 2;
     push({ layer: 'RANH', t: 'poly', pts: d.pts, dash: 'center', ref });
     push({ layer: 'RANH', t: 'poly', pts: offsetLine(d.pts, top), w: 1.5, ref });
     push({ layer: 'RANH', t: 'poly', pts: offsetLine(d.pts, -top), w: 1.5, ref });
     if (on('labels')) { const [mx, my, ang] = mid(d.pts); push({ layer: 'TEXT', t: 'text', c: [mx, my], text: `${d.name} b${d.b}`, h: 1200, rot: ang, ref }); }
+  }
+  // ranh giới khu đất, khoảng lùi, điểm cao độ
+  const site = s.site || {};
+  if (site.boundary && site.boundary.length >= 3 && on('site')) {
+    push({ layer: 'RG', t: 'poly', pts: site.boundary, closed: true, w: 2.5, dash: 'center', ref: { type: 'site', name: 'Khu đất' } });
+    if (+site.setback > 0) push({ layer: 'RG', t: 'poly', pts: insetPoly(site.boundary, +site.setback), closed: true, dash: true, color: '#e8a29a' });
+    site.boundary.forEach((p, i) => push({ layer: 'RG', t: 'text', c: [p[0], p[1] + 1500], text: 'M' + (i + 1), h: 1500, color: '#c0392b', bold: true }));
+    if (on('labels')) { const xs = site.boundary.map(p => p[0]), ys = site.boundary.map(p => p[1]); push({ layer: 'RG', t: 'text', c: [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...ys) + 4000], text: `RANH GIỚI KHU ĐẤT — S = ${(r.site ? r.site.landUse.landM2 / 1e4 : 0).toFixed(2)} ha`, h: 2400, color: '#c0392b', bold: true }); }
+  }
+  if (on('levels')) for (const [x, y, z] of site.levels || []) {
+    push({ layer: 'CD', t: 'poly', pts: [[x - 800, y], [x + 800, y]] }, { layer: 'CD', t: 'poly', pts: [[x, y - 800], [x, y + 800]] });
+    push({ layer: 'CD', t: 'text', c: [x + 1000, y + 900], text: '+' + (z / 1000).toFixed(2), h: 1200, align: 'left' });
+  }
+  // công trình phụ trợ
+  if (on('bld')) for (const b of s.buildings || []) {
+    const ref = { type: 'bld', name: b.name }, t = btype(b.type), ang = (+b.angle || 0) * Math.PI / 180;
+    push({ layer: 'NHA', t: 'poly', pts: rect(b.x, b.y, +b.w, +b.l, ang), closed: true, fill: hexA(t.color, 0.18), w: 2, color: t.color, ref });
+    if (on('labels')) { push({ layer: 'TEXT', t: 'text', c: [b.x, b.y + 300], text: b.name, h: Math.min(1400, +b.l / 3), bold: true, ref }); push({ layer: 'TEXT', t: 'text', c: [b.x, b.y - Math.min(1400, +b.l / 3)], text: t.label, h: Math.min(800, +b.l / 5), ref }); }
   }
   // trạm thiết bị
   for (const e of s.equipment) {

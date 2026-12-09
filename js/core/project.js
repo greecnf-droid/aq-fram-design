@@ -5,12 +5,16 @@ import { hydroInput, recommend, evaluate, hydroReport, pumpPoint, npshAvail, pnF
 import { PIPE_CATALOG } from './pipes.js';
 import { projectDefaults, projectData, auxData, auxDefaults, auxPlan, stageYield, levelsFor, gridCenters, sizeFor } from './farm.js';
 import { suggest, schedule, tubeAir, genset, pickBlower, ringRadii, takeRings, tubesLength, lineOffsets, fanPositions, hp } from './equipment.js';
-import { checkLine, errorsOf, chainLines, lineQuantities, trench, startCheck, fittings, cablePick, cablePickCB, current, vdrop, cbFor, pickPipe, pathLength, zEnd, iMin, qFull } from './network.js';
+import { velocity, checkLine, errorsOf, chainLines, lineQuantities, trench, startCheck, fittings, cablePick, cablePickCB, current, vdrop, cbFor, pickPipe, pathLength, zEnd, iMin, qFull } from './network.js';
 import { waterBalance, pondO2, airNeed, energy, supplyPump, waste, rectEarth, cultureEarth, earthSummary } from './calc.js';
 import { ditchData, ditchDefaults, gaDefaults, gaLevels, gaVolumes, gaFlow } from './ditch.js';
 import { bomDefaults, row, summarize } from './bom.js';
+import { SOILS, siteDefaults, siteChecks, boundaryOf, groundAt, drainDitch, footprints } from './site.js';
+import { buildingNeeds, autoBuildings, btype } from './buildings.js';
+import { priceDefaults, econDefaults, productionPlan, capex, finance } from './economics.js';
+import { perimeter as polyPerimeter } from './geom.js';
 
-export const APP = { name: 'AQ FRAM DESIGN', version: '1.0.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
+export const APP = { name: 'AQ FRAM DESIGN', version: '2.0.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
 
 export function cultureDefaults(name = 'NUO01', x = 0, y = 0) {
   return {
@@ -26,6 +30,7 @@ export function newState() {
   const s = {
     app: APP.name, version: APP.version, project: projectDefaults(), rules: C.calcDefaults(), bom: bomDefaults(), hydro: hydroDefaults(),
     culture: [], aux: [], gas: [], equipment: [], lines: [], ditches: [], catalogExtra: [],
+    site: siteDefaults(), buildings: [], prices: priceDefaults(), econ: econDefaults(),
   };
   return s;
 }
@@ -33,18 +38,10 @@ export function newState() {
 export function sampleState() {
   const s = newState();
   s.project.name = 'FARM TÔM MẪU AQ-01'; s.project.site = 'Bạc Liêu';
+  s.project.owner = 'Công ty TNHH Thủy sản Mẫu'; s.project.designer = 'AQ FRAM DESIGN';
   addCultureGrid(s, cultureDefaults(), 2, 3, 6000);
-  s.gas = [
-    { ...gaDefaults(), name: 'G01', x: 19000, y: 19000, ponds: ['NUO01', 'NUO02', 'NUO04', 'NUO05'], outlet: 'G02' },
-    { ...gaDefaults(), name: 'G02', x: 100000, y: 19000, ponds: ['NUO03', 'NUO06'], outlet: '' },
-  ];
-  for (const p of s.culture) p.ga = s.gas.find(g => g.ponds.includes(p.name)).name;
-  adoptSiphonPipes(s);
-  applyAuxPlan(s);
-  s.gas[1].outlet = s.aux.find(a => a.role === 'LANGTHAI')?.name || '';
-  autoStations(s);
-  autoNetwork(s);
-  s.ditches = [{ ...ditchDefaults('XA', 0), name: 'MX01', pts: [[-40000, -40000], [-40000, 160000]] }];
+  addCultureGrid(s, nursery(12000), 1, 2, 6000, [0, 78000]);
+  designAll(s);
   return s;
 }
 export function addCultureGrid(s, tpl, rows, cols, gap, base = [0, 0]) {
@@ -94,7 +91,7 @@ export function auxLevels(role, ground) {
 }
 // Ống tự chảy nhỏ nhất (uPVC) đạt Q ≤ 80% Q đầy với dốc i = max(0.3%, 1/D) làm tròn lên 0.05%
 export function gravityPick(q, prefix = 'PVC') {
-  for (const it of C.sizesOf('NUOC').filter(x => x.id.startsWith(prefix))) {
+  for (const it of C.sizesOf('NUOC').filter(x => x.id.startsWith(prefix) || (x.id.startsWith('BT') && x.od > 500))) {
     const slope = Math.ceil(Math.max(0.3, 100 * iMin(it.inner)) * 20 - 1e-9) / 20;
     if (q <= 0.8 * qFull(it.inner, it.n, slope / 100)) return { it, slope };
   }
@@ -115,7 +112,9 @@ export function applyAuxPlan(s) {
   s.aux = plan.map(pl => {
     const role = C.AUX_ROLES.find(a => a.code === pl.role);
     const lv = auxLevels(pl.role, r.project.ground);
-    const def = auxDefaults(pl.role), [len, wid] = sizeFor(pl.volume, 1.5, def.construction === 2 ? 0 : def.slope, lv.crest, lv.bottom, lv.water);
+    const def = auxDefaults(pl.role), soil = s.site && s.site.soil != null && s.site.soil !== '' ? SOILS[Number(s.site.soil)] : null;
+    if (soil && def.construction !== 2) { def.slope = Math.max(def.slope, soil.slope); def.leveeSlope = Math.max(def.leveeSlope, soil.slope); if (soil.seep >= 4 || Number(s.site.soil) === 3) def.construction = 1; }
+    const [len, wid] = sizeFor(pl.volume, 1.5, def.construction === 2 ? 0 : def.slope, lv.crest, lv.bottom, lv.water);
     pl = { ...pl, length: len, width: wid };
     const a = { ...def, name: role.prefix + '01', length: pl.length, width: pl.width, ground: r.project.ground, ...lv, suggestedVolume: pl.volume };
     if (def.construction === 2) a.slope = 0;
@@ -152,6 +151,7 @@ export function autoStations(s) {
   // máy phát nhỏ nhất vừa đủ chạy + khởi động trực tiếp động cơ lớn nhất (9.0)
   const gens = C.ofType(cat, 'PHAT').filter(x => x[5] > 0).sort((a, b) => a[5] - b[5]);
   let pick = gens.find(x => startCheck(x[5], run, motors, rules.kStart).ok), qty = 1;
+  if (!pick && gens.length) { const big = gens[gens.length - 1]; for (qty = 2; qty <= 12 && !startCheck(big[5] * qty, run, motors, rules.kStart).ok; qty++); pick = big; }
   if (!pick) { const g = genset(cat, r2.schedule.kwTotal); pick = g.item; qty = g.count || 1; }
   if (pick) s.equipment.push({ name: 'MP01', model: pick[0], qty, x: base[0], y: base[1] - 30000, role: 'Nhà máy phát' });
 }
@@ -206,7 +206,8 @@ export function autoNetwork(s) {
     }
     const last = supplyChain[supplyChain.length - 1];
     for (const c of cult) {
-      const q = c.volume * s.project.exchange / 100 / s.rules.pumpHours * 3;
+      let q = c.volume * s.project.exchange / 100 / s.rules.pumpHours * 3;
+      const pp = C.size(waterPipe(q)); if (pp && velocity(q, pp.inner) < 0.5) q = Math.ceil(0.6 * Math.PI * pp.inner ** 2 / 4e6 * 3600);
       lines.push({ name: nm('CAP'), net: 'CAP', from: last.name, to: c.name, size: waterPipe(q), q: Math.round(q), slope: 0, zmode: 0, z: 0, h: 0, pts: corridor([last.x, last.y - (last.halfY ?? last.halfSize)], c, 0, true) });
     }
   }
@@ -258,6 +259,169 @@ export function autoNetwork(s) {
   }
 }
 
+const nursery = (d, extra = {}) => ({ ...cultureDefaults(), role: 'UONG', diameter: d, wallHeight: 1800, rim: 1000, water: 600, ...extra });
+const circ = (d, extra = {}) => ({ ...cultureDefaults(), diameter: d, ...extra });
+const box = (w, hgt, extra = {}) => ({ ...cultureDefaults(), kind: 'box', width: w, height: hgt, round: 3000, bank: 34, wallHeight: 2000, rim: 1200, water: 800, flare: 1000, ...extra });
+// Mẫu dự án cho các trường hợp farm thực tế (mỗi mẫu được kiểm thử tự động: thiết kế xong phải 0 lỗi)
+export const TEMPLATES = [
+  { key: 'mau', label: 'Mẫu chuẩn: 6 ao tròn D30 + 2 ao ương D12', sub: '2 giai đoạn, nước biển, quạt + oxy đáy', build: () => sampleState() },
+  { key: 'honho', label: 'Hộ nhỏ: 4 ao tròn D20', sub: '1 giai đoạn, giếng khoan, chỉ quạt, 1 ha', build: () => {
+    const s = newState(); Object.assign(s.project, { name: 'FARM HỘ GIA ĐÌNH 4 AO', site: 'Sóc Trăng', stages: 0, source: 2, aeration: 1, d3: 90, m3: 120, s3: 80, c3: 50, exchange: 5, cycles: 3 });
+    addCultureGrid(s, circ(20000), 2, 2, 6000); designAll(s); return s; } },
+  { key: '3gd', label: '3 giai đoạn: 2 ương D12 + 2 GĐ2 D20 + 6 nuôi D30', sub: 'ương có mái che, chuyển ao 2 lần', build: () => {
+    const s = newState(); Object.assign(s.project, { name: 'FARM 3 GIAI ĐOẠN', site: 'Cà Mau', stages: 2, d1: 20, m1: 2500, s1: 90, c1: 1500, d2: 30, m2: 500, s2: 90, c2: 150, d3: 50, m3: 150, s3: 85, c3: 35 });
+    addCultureGrid(s, circ(30000), 2, 3, 6000);
+    addCultureGrid(s, circ(20000, { role: 'GD2' }), 1, 2, 6000, [0, 76000]);
+    addCultureGrid(s, nursery(12000), 1, 2, 6000, [0, 104000]);
+    balanceStages(s); designAll(s); return s; } },
+  { key: 'chunhat', label: 'Ao đất lót bạt chữ nhật 40 × 30 m', sub: '2 giai đoạn, nguồn sông, ương bể bê tông', build: () => {
+    const s = newState(); Object.assign(s.project, { name: 'FARM AO LÓT BẠT CHỮ NHẬT', site: 'Kiên Giang', source: 1, pondType: 1, nurseryType: 1, m3: 100, d3: 70, exchange: 8 });
+    addCultureGrid(s, box(40000, 30000), 2, 3, 8000);
+    addCultureGrid(s, nursery(10000), 1, 2, 6000, [0, 88000]);
+    balanceStages(s); designAll(s); return s; } },
+  { key: 'lon', label: 'Farm lớn: 24 ao tròn D40 + 4 ao ương D16', sub: 'nhiều cụm hố ga, ga gom, ~20 ha', build: () => {
+    const s = newState(); Object.assign(s.project, { name: 'FARM QUY MÔ LỚN 24 AO', site: 'Bạc Liêu', m3: 120, d3: 70 });
+    addCultureGrid(s, circ(40000, { wallHeight: 2800, rim: 1200, water: 900 }), 4, 6, 8000);
+    addCultureGrid(s, nursery(16000), 1, 4, 6000, [0, 4 * 50000 + 10000]);
+    balanceStages(s); designAll(s); return s; } },
+  { key: 'dhdoc', label: 'Khu đất dốc, ranh giới cho trước', sub: 'địa hình IDW, san nền, ao đa giác, lũ, nước ngầm, đất phèn', build: () => {
+    const s = newState(); Object.assign(s.project, { name: 'FARM ĐẤT DỐC RANH GIỚI CỐ ĐỊNH', site: 'Ninh Thuận', ground: 500, tideHigh: 1200, tideLow: -800, stages: 0, d3: 85 });
+    addCultureGrid(s, circ(25000, { rim: 1800, water: 1500 }), 2, 3, 7000);
+    s.culture.push({ ...circ(0), name: 'NUO07', kind: 'poly', points: '-14000 -9000; 12000 -11000; 16000 4000; 4000 13000; -13000 9000', rim: 1800, water: 1500, x: 110000, y: 0 });
+    s.site = { ...siteDefaults(), boundary: [[-90000, -150000], [260000, -150000], [300000, 40000], [240000, 190000], [-60000, 190000], [-110000, 20000]],
+      levels: [[-90000, -150000, 300], [260000, -150000, 900], [300000, 40000, 1400], [240000, 190000, 1900], [-60000, 190000, 1200], [-110000, 20000, 600], [100000, 20000, 1000]],
+      soil: 3, groundwater: -2500, flood: 1300, gridKm: 1.2, waterTest: true };
+    s.project.area = Math.round(Math.abs(polyAreaOf(s.site.boundary)) / 1e10 * 100) / 100;
+    designAll(s); return s; } },
+  { key: 'tomsu', label: 'Tôm sú ao đất 50 × 40 m', sub: '1 giai đoạn, mật độ thấp, ao đất không bạt', build: () => {
+    const s = newState(); Object.assign(s.project, { name: 'FARM TÔM SÚ AO ĐẤT', site: 'Cà Mau', species: 1, source: 1, pondType: 0, stages: 0, aeration: 1, d3: 120, m3: 25, s3: 70, c3: 30, exchange: 5, cycles: 2 });
+    Object.assign(s.econ, { shrimpPrice: 190000, plPrice: 200, chemPct: 8 }); s.site.birdNet = false;
+    addCultureGrid(s, box(50000, 40000, { bank: 27, wallHeight: 1800, rim: 1300, water: 1000 }), 2, 2, 10000);
+    designAll(s); return s; } },
+];
+export const loadTemplate = key => (TEMPLATES.find(t => t.key === key) || TEMPLATES[0]).build();
+const polyAreaOf = pts => pts.reduce((t, p, i) => { const q = pts[(i + 1) % pts.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+
+// Kết cấu ao nuôi theo loại ao dự án: DAT (ao đất), BAT (lót bạt), TRONNOI (khung + bạt), BETONG
+export function constructionOf(role, project) {
+  if (role === 'UONG' && Number(project.stages) > 0) return ['TRONNOI', 'BETONG', 'BAT'][Number(project.nurseryType)] || 'BAT';
+  return ['DAT', 'BAT', 'TRONNOI', 'BETONG'][Number(project.pondType)] || 'BAT';
+}
+const pad2 = n => String(n).padStart(2, '0'), r100 = x => Math.round(x / 100) * 100;
+// Tự bố trí hố ga: gom ao theo cặp hàng × cặp cột (ga ở giữa 4 ao); ga nối tiếp theo hàng, ga cuối mỗi cặp hàng gom về ga cuối cặp hàng kế tiếp
+export function autoGas(s) {
+  s.gas = [];
+  const r = computeAll(s), cult = r.culturePonds.filter(p => !p.error);
+  if (!cult.length) return 'Chưa có ao nuôi hợp lệ để bố trí hố ga.';
+  const rows = [];
+  for (const p of cult.slice().sort((a, b) => a.y - b.y)) { const rw = rows.find(x => Math.abs(x.y - p.y) < Math.max(x.h, p.halfSize) * 0.6); if (rw) rw.items.push(p); else rows.push({ y: p.y, h: p.halfSize, items: [p] }); }
+  const gas = [], lasts = [];
+  for (let i = 0; i < rows.length; i += 2) {
+    const pair = rows.slice(i, i + 2), items = pair.flatMap(x => x.items), cols = [];
+    for (const p of items.slice().sort((a, b) => a.x - b.x)) { const c = cols.find(x => Math.abs(x.x - p.x) < p.halfSize * 0.6); if (c) c.items.push(p); else cols.push({ x: p.x, items: [p] }); }
+    const chain = [];
+    for (let j = 0; j < cols.length; j += 2) {
+      const cs = cols.slice(j, j + 2), ps = cs.flatMap(c => c.items), maxH = Math.max(...ps.map(p => p.halfSize));
+      const x = cs.length === 2 ? (cs[0].x + cs[1].x) / 2 : cs[0].x + maxH + 5000;
+      const y = pair.length === 2 ? (Math.max(...pair[0].items.map(p => p.y + p.halfSize)) + Math.min(...pair[1].items.map(p => p.y - p.halfSize))) / 2 : pair[0].y - maxH - 5000;
+      const g = { ...gaDefaults(), name: 'G' + pad2(gas.length + 1), x: r100(x), y: r100(y), ponds: ps.map(p => p.name), outlet: '' };
+      gas.push(g); chain.push(g);
+    }
+    for (let k = 0; k + 1 < chain.length; k++) chain[k].outlet = chain[k + 1].name;
+    if (chain.length) lasts.push(chain[chain.length - 1]);
+  }
+  for (let k = 0; k + 1 < lasts.length; k++) lasts[k].outlet = lasts[k + 1].name;
+  s.gas = gas;
+  for (const p of s.culture) p.ga = (gas.find(g => g.ponds.includes(p.name)) || {}).name || '';
+  return null;
+}
+// Ga cuối (chưa có cửa ra) đổ về ao lắng thải (qua trạm bơm thải)
+export function linkGaOutlets(s) {
+  const w = s.aux.find(a => a.role === 'LANGTHAI') || s.aux.find(a => C.WASTE_ROLES.includes(a.role));
+  for (const g of s.gas) if (!g.outlet && w) g.outlet = w.name;
+}
+// Áp cao độ đất tự nhiên từ điểm khảo sát (IDW) cho từng ao nuôi / phụ trợ
+export function applyTerrain(s) {
+  const lv = s.site && s.site.levels;
+  if (!lv || !lv.length) return 'Chưa có điểm cao độ khảo sát.';
+  for (const p of [...s.culture, ...s.aux]) p.ground = Math.round(groundAt(lv, p.x, p.y, s.project.ground));
+  return null;
+}
+// Dời toàn bộ bố cục
+export function shiftAll(s, dx, dy) {
+  for (const o of [...s.culture, ...s.aux, ...s.gas, ...s.equipment, ...(s.buildings || [])]) { o.x += dx; o.y += dy; }
+  for (const l of [...s.lines, ...s.ditches]) if (l.pts) l.pts = l.pts.map(p => [p[0] + dx, p[1] + dy]);
+}
+// Ranh giới hình chữ nhật bao toàn bộ công trình + lề
+export function autoBoundary(s) {
+  const r = computeAll(s), fps = footprints(r, s), m = Number(s.site.margin) || 15000;
+  const xs = fps.flatMap(f => f.pts.map(p => p[0])), ys = fps.flatMap(f => f.pts.map(p => p[1]));
+  if (!xs.length) return 'Chưa có công trình để tạo ranh giới.';
+  const x0 = r100(Math.min(...xs) - m), x1 = r100(Math.max(...xs) + m), y0 = r100(Math.min(...ys) - m), y1 = r100(Math.max(...ys) + m);
+  s.site.boundary = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  s.project.area = Math.round((x1 - x0) * (y1 - y0) / 1e10 * 100) / 100;
+  return null;
+}
+// Căn bố cục vào giữa ranh giới cho trước
+export function centerInBoundary(s) {
+  const poly = boundaryOf(s); if (!poly) return;
+  const r = computeAll(s), fps = footprints(r, s), xs = fps.flatMap(f => f.pts.map(p => p[0])), ys = fps.flatMap(f => f.pts.map(p => p[1]));
+  if (!xs.length) return;
+  const bx = poly.map(p => p[0]), by = poly.map(p => p[1]);
+  shiftAll(s, r100((Math.min(...bx) + Math.max(...bx) - Math.min(...xs) - Math.max(...xs)) / 2), r100((Math.min(...by) + Math.max(...by) - Math.min(...ys) - Math.max(...ys)) / 2));
+}
+// Rãnh thoát nước mưa theo ranh giới (thay rãnh thoát tự động cũ)
+export function autoDrain(s) {
+  const r = computeAll(s), d = drainDitch(s, r.site.storm.area);
+  if (!d) return 'Chưa có ranh giới khu đất.';
+  s.ditches = s.ditches.filter(x => !x.auto);
+  s.ditches.push({ ...d, name: 'RT01', auto: true });
+  return null;
+}
+export function autoBuild(s) { const r = computeAll(s); autoBuildings(s, r, { ...econDefaults(), ...(s.econ || {}) }); return null; }
+// Thiết kế tự động toàn bộ: hố ga → ống siphon → ao phụ trợ → cao độ địa hình → trạm → mạng → công trình → ranh giới → rãnh mưa
+export function designAll(s, opt = {}) {
+  s.site = { ...siteDefaults(), ...(s.site || {}) };
+  if (!s.culture.length) return 'Chưa có ao nuôi.';
+  if (!s.gas.length || opt.regas) autoGas(s);
+  adoptSiphonPipes(s);
+  const e = applyAuxPlan(s); if (typeof e === 'string') return e;
+  linkGaOutlets(s);
+  if (s.site.levels && s.site.levels.length) applyTerrain(s);
+  autoStations(s);
+  autoNetwork(s);
+  autoBuild(s);
+  if (boundaryOf(s) && !opt.newBoundary) centerInBoundary(s); else autoBoundary(s);
+  if (s.site.levels && s.site.levels.length) applyTerrain(s);
+  if (s.site.flood != null && s.site.flood !== '' && (s.site.padLevel == null || s.site.padLevel === '')) s.site.padLevel = Math.round((Number(s.site.flood) + Number(s.site.freeboard || 0)) / 50) * 50;
+  autoDrain(s);
+  return null;
+}
+// Cân đối số ao giữa các giai đoạn: thêm ao (cùng thông số ao cuối của giai đoạn đó, nối dài hàng) đến khi đủ con giống cho giai đoạn sau
+export function balanceStages(s) {
+  let added = 0;
+  for (let guard = 0; guard < 4; guard++) {
+    const r = computeAll(s); if (!r.plan) return 'Dữ liệu dự án chưa hợp lệ.';
+    const f = r.plan.flow;
+    let changed = false;
+    for (let i = f.length - 2; i >= 0; i--) {
+      const a = f[i];
+      if (!(a.ratio < 1) || !a.ponds) continue;
+      const per = a.supply / a.ponds, n = Math.ceil((a.need - a.supply) / per - 1e-9);
+      const tpl = s.culture.filter(p => p.role === a.role).sort((p, q) => p.x - q.x).pop();
+      const step = (tpl.kind === 'circle' ? +tpl.diameter : Math.max(+tpl.width, +tpl.height)) + 2 * (+tpl.flare || 0) + 6000;
+      const pre = C.rolePrefix(a.role);
+      for (let k = 1; k <= n; k++) {
+        let j = s.culture.filter(p => p.name.startsWith(pre)).length + 1; while (s.culture.some(p => p.name === pre + pad2(j))) j++;
+        s.culture.push({ ...JSON.parse(JSON.stringify(tpl)), name: pre + pad2(j), x: tpl.x + k * step, y: tpl.y, ga: '' });
+      }
+      added += n; changed = true; break;
+    }
+    if (!changed) break;
+  }
+  return added;
+}
+
 // ================= BỘ MÁY TÍNH TOÁN TỔNG =================
 export function computeAll(s) {
   const issues = [];
@@ -276,6 +440,7 @@ export function computeAll(s) {
     const out = {
       ...base, model, area: model.areaWater, volume: model.volume, water: model.spec.water, bottom: model.zFloor, crest: model.spec.rim,
       halfSize: (model.outer ? Math.max(...model.outer.map(q => Math.hypot(q[0], q[1]))) : R), rimR: R,
+      footArea: Math.abs(polyAreaOf(model.outer || model.rim)) / 1e6,
     };
     // tuyến siphon → hố ga
     const ga = s.gas.find(g => g.name === p.ga);
@@ -370,7 +535,7 @@ export function computeAll(s) {
     const len = l.pts && l.pts.length >= 2 ? pathLength(l.pts) : (Number(l.length) || 0);
     let it = C.size(l.size);
     const src = findNode(l.from), dst = l.to === 'XA' ? null : findNode(l.to);
-    if (l.net === 'DIEN' && it && it.id === 'CXVAUTO') it = cablePick(Number(l.q) || 0, len / 1000) || C.size('CXV240');
+    if (l.net === 'DIEN' && it && it.id === 'CXVAUTO') it = cablePickCB(Number(l.q) || 0, len / 1000, rules.kCable) || cablePick(Number(l.q) || 0, len / 1000) || C.size('CXV240');
     const zs = l.zmode === 0 ? Number(l.z) : (src ? (l.zmode === 1 ? src.bottom + Number(l.h) : src.water - Number(l.h)) : Number(l.z));
     const ze = zEnd(zs, len, Number(l.slope) || 0);
     const checks = checkLine(l.net, it, len, zs, ze, Number(l.slope) || 0, Number(l.q) || 0, src, dst, proj);
@@ -427,15 +592,19 @@ export function computeAll(s) {
   // --- vật tư ---
   const B = s.bom, bomRows = [];
   for (const c of culturePonds.filter(p => !p.error)) {
-    const sp = c.model.spec, q = c.model.quantities;
-    bomRows.push(row('Bạt lót ao', B.linerMaterial, B.linerSpec, 'm²', q.liner + (B.pitLiner ? q.pitLining : 0), B.linerWaste, c.name, 'Lưới 144 hướng: mái + đáy + bạt loe + cụp mép; hố siphon tùy chọn'));
+    const sp = c.model.spec, q = c.model.quantities, kind = constructionOf(c.role, s.project);
+    c.construction = kind;
+    if (kind === 'DAT') bomRows.push(row('Đầm nén đáy + mái ao đất', 'Đất', 'K ≥ 0,90', 'm²', q.liner, 0, c.name, 'Ao đất không lót bạt: diện tích bề mặt mái + đáy'));
+    else if (kind === 'BETONG') bomRows.push(row('Kết cấu bể bê tông', B.gaMaterial, `t=${B.wallThickness || 150} mm`, 'm³', q.liner * (B.wallThickness || 150) / 1000, 0, c.name, 'Diện tích thành + đáy × chiều dày'));
+    else bomRows.push(row('Bạt lót ao', B.linerMaterial, B.linerSpec, 'm²', q.liner + (B.pitLiner ? q.pitLining : 0), B.linerWaste, c.name, 'Lưới 144 hướng: mái + đáy + bạt loe + cụp mép; hố siphon tùy chọn'));
+    if (kind === 'TRONNOI') bomRows.push(row('Vách ao tròn nổi', 'Khung thép + lưới', `H=${sp.wallHeight} mm`, 'm²', polyPerimeter(c.model.rim) / 1000 * sp.wallHeight / 1000, 0, c.name, 'Chu vi miệng × chiều cao thành'));
     bomRows.push(B.pitType === 0
       ? row('Hố siphon', 'Composite', `D${sp.pitMouth}/${sp.pitBottom} H${sp.pitDepth}`, 'cái', 1, 0, c.name, 'Đếm theo cái')
       : row('Hố siphon', 'Bê tông', `D${sp.pitMouth}/${sp.pitBottom} H${sp.pitDepth} t=${B.pitWall} tb=${B.pitBase}`, 'm³', pitVolume(sp, B.pitWall, B.pitBase), 0, c.name, 'Vỏ nón cụt + bản đáy tròn; chưa trừ lỗ'));
     const pipeLabel = c.hydro && c.hydro.eval && Math.abs(c.hydro.eval.pipe[2] - sp.pipe) < 0.5 ? `Bình Minh ${c.hydro.eval.pipe[1]} OD${sp.pipe}x${c.hydro.eval.pipe[3]} PN${c.hydro.eval.pipe[4]}` : `OD ${sp.pipe} mm`;
     bomRows.push(row('Ống siphon ao', B.pipeMaterial, pipeLabel, 'm', c.pipe.length, B.pipeWaste, c.name, 'Chiều dài tim khai triển; ống cong gồm đoạn nâng'));
     if (c.pipe.elbows) bomRows.push(row('Co ống siphon', B.pipeMaterial, `OD ${sp.pipe} / 90°`, 'cái', c.pipe.elbows, 0, c.name, 'Hai co trên đường nâng'));
-    if (B.wallThickness > 0) bomRows.push(row('Kết cấu thành ao', C.WALL_STRUCTURES[B.wallStructure] || B.wallStructure, `d=${B.wallThickness} mm`, 'm³', q.liner * B.wallThickness / 1000, 0, c.name, 'Diện tích bạt × chiều dày; sơ bộ'));
+    if (B.wallThickness > 0 && kind !== 'BETONG') bomRows.push(row('Kết cấu thành ao', C.WALL_STRUCTURES[B.wallStructure] || B.wallStructure, `d=${B.wallThickness} mm`, 'm³', q.liner * B.wallThickness / 1000, 0, c.name, 'Diện tích bạt × chiều dày; sơ bộ'));
   }
   for (const a of auxPonds.filter(p => !p.error)) {
     const d = a.data, sl = (d.crest - d.bottom) * Math.sqrt(1 + d.slope ** 2);
@@ -458,9 +627,34 @@ export function computeAll(s) {
     if (d.liningArea > 0) bomRows.push(row('Lót ' + d.lining, d.lining, '', 'm²', d.liningArea, 5, d.name, 'Đáy + 2 mái'));
   }
 
-  const counts = { error: issues.filter(i => i.sev === 'LỖI').length, warn: issues.filter(i => i.sev === 'CẢNH BÁO').length };
-  return {
+  const out = {
     project, culturePonds, auxPonds, ponds, gas, equipList, schedule: sched, lines, lineQty: lq, chains, water, o2rows, energy: en, pumps, pumpOp, waste: wst, earth,
-    feeders, gens, ditches, bom: bomRows, bomSummary: summarize(bomRows), trench: tr, issues, counts, rules, catalog: cat,
+    feeders, gens, ditches, bom: bomRows, trench: tr, issues, rules, catalog: cat,
   };
+  // --- khu đất, công trình phụ trợ, hạ tầng ---
+  const site = { ...siteDefaults(), ...(s.site || {}) }, econ = { ...econDefaults(), ...(s.econ || {}) }, prices = { ...priceDefaults(), ...(s.prices || {}) };
+  const sc = siteChecks({ ...s, site }, out, proj);
+  issues.push(...sc.issues);
+  out.site = sc;
+  out.buildings = (s.buildings || []).map(b => ({ ...b, typeLabel: btype(b.type).label, area: (+b.w) * (+b.l) / 1e6 }));
+  for (const b of out.buildings) {
+    if (!(+b.w > 0 && +b.l > 0)) issues.push({ sev: 'LỖI', where: b.name, msg: 'Kích thước công trình phải > 0.' });
+    else bomRows.push(row('Công trình: ' + b.typeLabel, 'Xây dựng', `${(+b.w / 1000).toFixed(1)} × ${(+b.l / 1000).toFixed(1)} m`, 'm²', b.area, 0, b.name, 'Diện tích sàn xây dựng'));
+  }
+  if (proj) {
+    out.buildingNeeds = buildingNeeds(out, s, econ);
+    const lu = sc.landUse;
+    if (site.fence && boundaryOf(s)) bomRows.push(row('Hàng rào bao', 'Lưới B40 + trụ BT', 'H = 2 m', 'm', lu.perimeter, 3, 'Ranh giới', 'Chu vi ranh giới khu đất'));
+    if (site.crabFence) bomRows.push(row('Rào chắn cua', 'Bạt / tôn', 'H = 0,6 m', 'm', lu.perimeter, 5, 'Ranh giới', 'Chu vi khu nuôi'));
+    if (site.birdNet) bomRows.push(row('Lưới chắn chim', 'Lưới PE + dây cáp', 'mắt 5–10 cm', 'm²', culturePonds.filter(p => !p.error).reduce((t, p) => t + p.footArea, 0) * 1.15, 0, 'Ao nuôi', 'Diện tích phủ ao nuôi × 1,15'));
+    if (sc.padFill > 0) bomRows.push(row('Đắp tôn nền công trình', 'Đất', `Z nền ${(sc.padLevel / 1000).toFixed(2)} m`, 'm³', sc.padFill, 0, 'Công trình', 'Diện tích nền × chiều cao tôn × 1,2 (mái)'));
+    if (sc.leveling) { bomRows.push(row('San nền: đào', 'Đất', `Z san nền ${(sc.leveling.platform / 1000).toFixed(2)} m`, 'm³', sc.leveling.cut, 0, 'Khu đất', 'Lưới ô vuông, nội suy IDW điểm cao độ')); bomRows.push(row('San nền: đắp', 'Đất', `Z san nền ${(sc.leveling.platform / 1000).toFixed(2)} m`, 'm³', sc.leveling.fill, 0, 'Khu đất', 'Lưới ô vuông, nội suy IDW điểm cao độ')); }
+    out.plan = productionPlan(proj, out, econ);
+    issues.push(...out.plan.issues);
+  }
+  out.bomSummary = summarize(bomRows);
+  if (proj) { out.capex = capex(out, s, prices); out.finance = finance(out, s, out.plan, out.capex, econ); }
+  out.econ = econ; out.prices = prices; out.siteInput = site;
+  out.counts = { error: issues.filter(i => i.sev === 'LỖI').length, warn: issues.filter(i => i.sev === 'CẢNH BÁO').length };
+  return out;
 }

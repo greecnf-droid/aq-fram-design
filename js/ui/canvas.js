@@ -6,9 +6,9 @@ import { sceneMarkup, fitView } from '../draw/svg.js';
 
 const TOOLS = [
   ['select', 'Chọn / kéo', '⬚', 'V'], ['pan', 'Di chuyển khung nhìn', '✥', 'H'], ['line', 'Vẽ tuyến ống / cáp', '╱', 'L'],
-  ['ditch', 'Vẽ rãnh / mương', '≋', 'R'], ['pond', 'Đặt ao nuôi', '◯', 'P'], ['ga', 'Đặt hố ga', '▣', 'G'], ['measure', 'Đo khoảng cách', '↔', 'M'],
+  ['ditch', 'Vẽ rãnh / mương', '≋', 'R'], ['boundary', 'Vẽ ranh giới khu đất', '⬠', 'B'], ['pond', 'Đặt ao nuôi', '◯', 'P'], ['ga', 'Đặt hố ga', '▣', 'G'], ['measure', 'Đo khoảng cách', '↔', 'M'],
 ];
-const LAYER_TOGGLES = [['labels', 'Nhãn'], ['detail', 'Chi tiết ao'], ['equip', 'Thiết bị'], ['siphon', 'Ống siphon'], ['flare', 'Bạt loe'], ...C.NETS.map(n => ['NET_' + n.code, n.label.split(' ')[0] === 'Cấp' && n.code === 'DIEN' ? 'Điện' : n.label])];
+const LAYER_TOGGLES = [['labels', 'Nhãn'], ['detail', 'Chi tiết ao'], ['equip', 'Thiết bị'], ['siphon', 'Ống siphon'], ['flare', 'Bạt loe'], ['site', 'Ranh giới'], ['levels', 'Điểm cao độ'], ['bld', 'Công trình'], ['ditch', 'Rãnh'], ...C.NETS.map(n => ['NET_' + n.code, n.label.split(' ')[0] === 'Cấp' && n.code === 'DIEN' ? 'Điện' : n.label])];
 
 export class Canvas {
   constructor(app, host) {
@@ -57,6 +57,7 @@ export class Canvas {
       pan: 'Kéo để di chuyển khung nhìn.',
       line: 'Nhấp các điểm của tuyến (nhấp vào ao / hố ga / trạm để nối). Nhấp đúp hoặc Enter để kết thúc, Esc để hủy.',
       ditch: 'Nhấp các điểm tim rãnh. Nhấp đúp hoặc Enter để kết thúc, Esc để hủy.',
+      boundary: 'Nhấp lần lượt các mốc ranh giới khu đất (≥ 3 điểm). Nhấp đúp hoặc Enter để khép kín, Esc để hủy.',
       pond: 'Nhấp vào vị trí tâm ao nuôi mới (sao chép thông số ao đang chọn).',
       ga: 'Nhấp vào vị trí hố ga mới.', measure: 'Nhấp 2 điểm để đo khoảng cách.',
     };
@@ -101,7 +102,7 @@ export class Canvas {
     if (this.mode === 'plan' && this.layers.grid !== false) extra += this.gridMarkup();
     if (this.draft && this.draft.pts.length) {
       const pts = [...this.draft.pts, this.cursor || this.draft.pts[this.draft.pts.length - 1]];
-      const col = this.draft.kind === 'ditch' ? '#8e5a2b' : C.net(this.draft.net).color;
+      const col = this.draft.kind === 'ditch' ? '#8e5a2b' : this.draft.kind === 'boundary' ? '#c0392b' : C.net(this.draft.net).color;
       extra += `<path d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1])).join('')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-dasharray="6 4"/>`;
       for (const p of this.draft.pts) extra += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${col}"/>`;
     }
@@ -151,7 +152,7 @@ export class Canvas {
         const ref = { type: tgt.dataset.type, name: tgt.dataset.name };
         this.app.select(ref, { keepCanvas: true });
         const obj = this.mode === 'plan' ? this.app.objectOf(ref) : null;
-        if (obj && ['culture', 'aux', 'ga', 'eq'].includes(ref.type)) this.drag = { kind: 'move', ref, obj, start: p, ox: obj.x, oy: obj.y, moved: false };
+        if (obj && ['culture', 'aux', 'ga', 'eq', 'bld'].includes(ref.type)) this.drag = { kind: 'move', ref, obj, start: p, ox: obj.x, oy: obj.y, moved: false };
         return;
       }
     });
@@ -188,7 +189,7 @@ export class Canvas {
     svg.addEventListener('click', e => {
       if (!this.view || this.mode !== 'plan') return;
       const p = this.toModel(e), snap = 100, q = [Math.round(p[0] / snap) * snap, Math.round(p[1] / snap) * snap];
-      if (this.tool === 'line' || this.tool === 'ditch') {
+      if (this.tool === 'line' || this.tool === 'ditch' || this.tool === 'boundary') {
         if (!this.draft) this.draft = { kind: this.tool, net: this.net, pts: [], from: null, to: null };
         const hit = this.tool === 'line' ? this.hitObject(p) : null;
         if (hit && !this.draft.pts.length) { this.draft.from = hit.name; this.draft.pts.push([hit.x, hit.y]); }
@@ -218,7 +219,8 @@ export class Canvas {
     if (!d) return;
     const pts = d.pts.filter((p, i) => !i || Math.hypot(p[0] - d.pts[i - 1][0], p[1] - d.pts[i - 1][1]) > 1);
     if (pts.length < 2) { this.render(); return; }
-    if (d.kind === 'ditch') this.app.addDitch(pts); else this.app.addLine(d.net, pts, d.from, d.to);
+    if (d.kind === 'boundary') { if (pts.length < 3) { this.render(); return; } this.app.setBoundary(pts); }
+    else if (d.kind === 'ditch') this.app.addDitch(pts); else this.app.addLine(d.net, pts, d.from, d.to);
   }
 }
 function shift(it, dx, dy) {

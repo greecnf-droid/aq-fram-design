@@ -1,7 +1,9 @@
 // AQ FRAM DESIGN — ứng dụng chính: trạng thái, hoàn tác, tự lưu, điều hướng các bước, liên kết khung vẽ.
 import { h, toast, download, slug, confirmBox } from './ui/dom.js';
 import * as C from './core/catalog.js';
-import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid } from './core/project.js';
+import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid, designAll, autoGas, linkGaOutlets, autoBoundary, autoDrain, applyTerrain, autoBuild, balanceStages, centerInBoundary, TEMPLATES } from './core/project.js';
+import { siteDefaults } from './core/site.js';
+import { priceDefaults, econDefaults } from './core/economics.js';
 import { gaDefaults, ditchDefaults } from './core/ditch.js';
 import { Canvas } from './ui/canvas.js';
 import { STEPS, renderStep } from './ui/views.js';
@@ -32,8 +34,9 @@ class App {
   }
   normalize(s) {
     const base = newState();
-    const out = { ...base, ...s, project: { ...base.project, ...s.project }, rules: { ...base.rules, ...s.rules }, bom: { ...base.bom, ...s.bom }, hydro: { ...base.hydro, ...s.hydro } };
-    for (const k of ['culture', 'aux', 'gas', 'equipment', 'lines', 'ditches', 'catalogExtra']) if (!Array.isArray(out[k])) out[k] = [];
+    const out = { ...base, ...s, project: { ...base.project, ...s.project }, rules: { ...base.rules, ...s.rules }, bom: { ...base.bom, ...s.bom }, hydro: { ...base.hydro, ...s.hydro },
+      site: { ...siteDefaults(), ...(s.site || {}) }, prices: { ...priceDefaults(), ...(s.prices || {}) }, econ: { ...econDefaults(), ...(s.econ || {}) } };
+    for (const k of ['culture', 'aux', 'gas', 'equipment', 'lines', 'ditches', 'catalogExtra', 'buildings']) if (!Array.isArray(out[k])) out[k] = [];
     out.culture = out.culture.map(p => ({ ...cultureDefaults(p.name), ...p }));
     return out;
   }
@@ -73,13 +76,13 @@ class App {
   // ----- chọn / đối tượng -----
   objectOf(ref) {
     if (!ref) return null;
-    const s = this.state, list = { culture: s.culture, aux: s.aux, ga: s.gas, eq: s.equipment, line: s.lines, ditch: s.ditches }[ref.type];
+    const s = this.state, list = { culture: s.culture, aux: s.aux, ga: s.gas, eq: s.equipment, line: s.lines, ditch: s.ditches, bld: s.buildings }[ref.type];
     return list ? list.find(o => o.name === ref.name) : null;
   }
   select(ref, opt = {}) {
     this.sel = ref;
-    const stepOf = { culture: 'culture', aux: 'aux', ga: 'ga', eq: 'equipment', line: 'network', ditch: 'network' };
-    if (ref && stepOf[ref.type] && !['calc', 'bom', 'report'].includes(this.step)) this.step = stepOf[ref.type];
+    const stepOf = { culture: 'culture', aux: 'aux', ga: 'ga', eq: 'equipment', line: 'network', ditch: 'network', bld: 'build', site: 'site' };
+    if (ref && stepOf[ref.type] && !['calc', 'bom', 'report', 'econ'].includes(this.step)) this.step = stepOf[ref.type];
     this.render(opt);
     if (ref) requestAnimationFrame(() => { const el = this.main.querySelector('.selhead'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
   }
@@ -115,6 +118,16 @@ class App {
     this.select({ type: 'line', name }, { keepCanvas: true });
     toast(`Đã vẽ tuyến ${name}. Nhập lưu lượng / tải ở bảng bên trái để kiểm tra.`, 'ok');
   }
+  setBoundary(pts) {
+    this.mutate(() => { this.state.site.boundary = pts.map(p => [Math.round(p[0]), Math.round(p[1])]); }, `Đã vẽ ranh giới ${pts.length} mốc`);
+    this.go('site');
+  }
+  loadTemplate(key) {
+    const t = TEMPLATES.find(x => x.key === key); if (!t) return;
+    if (!confirmBox(`Nạp mẫu "${t.label}"? Dự án hiện tại vẫn hoàn tác được bằng Ctrl+Z.`)) return;
+    this.snapshot(); this.state = this.normalize(t.build()); this.sel = null; this.step = 'project'; this.refresh(); this.canvas.fit();
+    toast('Đã nạp mẫu: ' + t.label, 'ok');
+  }
   addDitch(pts) {
     const s = this.state, name = this.nextName(s.ditches, 'RC');
     this.mutate(() => { s.ditches.push({ ...ditchDefaults('CAP', s.project.ground), name, pts }); });
@@ -122,7 +135,7 @@ class App {
   }
   deleteSelected() {
     const ref = this.sel; if (!ref) return;
-    const s = this.state, key = { culture: 'culture', aux: 'aux', ga: 'gas', eq: 'equipment', line: 'lines', ditch: 'ditches' }[ref.type];
+    const s = this.state, key = { culture: 'culture', aux: 'aux', ga: 'gas', eq: 'equipment', line: 'lines', ditch: 'ditches', bld: 'buildings' }[ref.type];
     if (!key || !confirmBox(`Xóa ${ref.name} khỏi dự án? (có thể hoàn tác bằng Ctrl+Z)`)) return;
     this.mutate(() => { s[key] = s[key].filter(o => o.name !== ref.name); });
     this.sel = null; this.render();
@@ -159,7 +172,14 @@ class App {
     if (kind === 'stations') return this.mutate(() => autoStations(s), 'Đã chọn trạm bơm / máy thổi / máy phát');
     if (kind === 'network') return this.mutate(() => autoNetwork(s), 'Đã tự nối mạng tuyến');
     if (kind === 'pipes') { let n = 0; this.mutate(() => { n = adoptSiphonPipes(s); }); return toast(n ? `Đã đổi ống siphon cho ${n} ao` : 'Tất cả ống siphon đã đạt', 'ok'); }
-    if (kind === 'all') return this.mutate(() => { adoptSiphonPipes(s); applyAuxPlan(s); autoStations(s); autoNetwork(s); }, 'Đã thiết kế tự động: ống siphon, ao phụ trợ, trạm thiết bị, mạng tuyến');
+    if (kind === 'all') { const r = this.mutate(() => designAll(s), 'Đã thiết kế tự động: hố ga, ống siphon, ao phụ trợ, trạm, mạng tuyến, công trình, ranh giới, rãnh mưa'); this.canvas.fit(); return r; }
+    if (kind === 'regas') return this.mutate(() => { const e = autoGas(s); if (e) return e; linkGaOutlets(s); adoptSiphonPipes(s); }, 'Đã bố trí lại hố ga theo cụm ao (nhấn "Tự nối mạng" để vẽ lại tuyến)');
+    if (kind === 'boundary') { const r = this.mutate(() => autoBoundary(s), 'Đã tạo ranh giới bao quanh công trình'); this.canvas.fit(); return r; }
+    if (kind === 'center') return this.mutate(() => centerInBoundary(s), 'Đã căn bố cục vào giữa ranh giới');
+    if (kind === 'drain') return this.mutate(() => autoDrain(s), 'Đã tạo rãnh thoát nước mưa theo ranh giới');
+    if (kind === 'terrain') return this.mutate(() => applyTerrain(s), 'Đã áp cao độ đất tự nhiên cho từng ao theo điểm khảo sát');
+    if (kind === 'buildings') return this.mutate(() => autoBuild(s), 'Đã gợi ý và bố trí công trình phụ trợ');
+    if (kind === 'balance') { let n = 0; this.mutate(() => { n = balanceStages(s); return typeof n === 'string' ? n : null; }); return toast(n ? `Đã thêm ${n} ao để cân đối giai đoạn — nhấn ⚙ Tự động để bố trí lại hố ga, tuyến` : 'Các giai đoạn đã cân đối', 'ok'); }
   }
   grid(tpl, rows, cols, gap, base) { this.mutate(() => addCultureGrid(this.state, tpl, rows, cols, gap, base), `Đã thêm ${rows * cols} ao`); this.canvas.fit(); }
 
@@ -177,7 +197,7 @@ class App {
       h('div', { class: 'brand' }, h('span', { class: 'logo' }, h('svg', { html: '' })), h('div', null, h('b', null, APP.name), h('small', null, 'Thiết kế farm tôm ao tròn lót bạt · v' + APP.version))),
       this.title,
       h('div', { class: 'actions' },
-        menu('Tệp ▾', [['Dự án mới', () => this.newProject()], ['Mở dự án…', () => this.openFile(), '.aqfram.json'], ['Lưu dự án', () => this.saveFile(), 'Ctrl+S'], ['Nạp dự án mẫu', () => this.loadSample(), '6 ao tròn D30, hố ga, ao phụ trợ']]),
+        menu('Tệp ▾', [['Dự án mới', () => this.newProject()], ...TEMPLATES.map(t => ['Mẫu: ' + t.label, () => this.loadTemplate(t.key), t.sub]), ['Mở dự án…', () => this.openFile(), '.aqfram.json'], ['Lưu dự án', () => this.saveFile(), 'Ctrl+S'], ['Nạp dự án mẫu', () => this.loadSample(), '6 ao tròn D30, hố ga, ao phụ trợ']]),
         h('button', { class: 'btn ghost', type: 'button', title: 'Hoàn tác (Ctrl+Z)', onclick: () => this.undo() }, '↶'),
         h('button', { class: 'btn ghost', type: 'button', title: 'Làm lại (Ctrl+Y)', onclick: () => this.redo() }, '↷'),
         h('button', { class: 'btn ghost', type: 'button', title: 'Thiết kế tự động toàn bộ', onclick: () => this.auto('all') }, '⚙ Tự động'),
@@ -225,6 +245,8 @@ class App {
     for (const e of s.equipment) where.set(e.name, 'equipment');
     for (const l of s.lines) where.set(l.name, 'network');
     for (const d of s.ditches) where.set(d.name, 'network');
+    for (const b of s.buildings || []) where.set(b.name, 'build');
+    where.set('Khu đất', 'site'); where.set('An toàn sinh học', 'site'); where.set('Kế hoạch sản xuất', 'econ');
     for (const i of r.issues) {
       const k = i.where === 'Dự án' ? 'project' : where.get(i.where) || 'calc';
       out[k] = out[k] || { e: 0, w: 0 };
