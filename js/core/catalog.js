@@ -28,6 +28,11 @@ export const SUPPLY_ROLES = ['CHUA', 'LANG', 'LOC', 'XULY', 'SANSANG'];
 export const READY_ROLES = ['XULY', 'SANSANG'];
 export const WASTE_ROLES = ['LANGBUN', 'LANGTHAI', 'XULYTHAI', 'XULYCUOI'];
 
+// Tên ao phụ trợ, kể cả ao gộp ở chế độ tối giản (src = dữ liệu nhập của ao)
+export function auxTitle(src) {
+  if (!src || !Array.isArray(src.merged) || src.merged.length < 2) return roleLabel(src && src.role);
+  return 'Ao ' + src.merged.filter(c => c !== 'LANGBUN').map(c => roleLabel(c).replace(/^Ao /, '')).join(' + ');
+}
 export function roleLabel(code) {
   const r = CULTURE_ROLES.find(x => x.code === code) || AUX_ROLES.find(x => x.code === code);
   return r ? r.label : code;

@@ -29,6 +29,36 @@ export function staffing(nCulture, econ) { const workers = Math.ceil(nCulture / 
 // Trạm biến áp: S = P lắp đặt × hệ số đồng thời / cosφ × 1,1 dự phòng
 export function transformer(kw, demand = 0.8, pf = 0.8) { const need = kw * demand / pf * 1.1; return { need, kva: TBA_SIZES.find(x => x >= need) || Math.ceil(need / 100) * 100 }; }
 
+// Chế độ bố trí: 0 tự động, 1 đầy đủ, 2 tối giản
+export const MODES = [[0, 'Tự động (tối giản khi ≤ 6 ao nuôi và ≤ 3.000 m² mặt nước)'], [1, 'Đầy đủ: 9 ao phụ trợ, công trình riêng'], [2, 'Tối giản: 3 ao phụ trợ, gộp công trình']];
+export const LEAN_LIMIT = { ponds: 6, area: 3000 };
+export function isLean(s, r) {
+  const m = Number(s.project && s.project.mode) || 0;
+  if (m === 1) return false;
+  if (m === 2) return true;
+  const c = (r.culturePonds || []).filter(p => !p.error);
+  return c.length > 0 && c.length <= LEAN_LIMIT.ponds && c.reduce((t, p) => t + (p.area || 0), 0) <= LEAN_LIMIT.area;
+}
+// Gộp công trình ở chế độ tối giản: [loại chính, loại gộp vào, hệ số diện tích (dùng chung lối đi, vách), mô tả]
+export const LEAN_MERGE = [
+  ['VP', ['LAB', 'NHA_O', 'NHA_AN'], 0.8, 'Nhà điều hành + ở + ăn + phòng kiểm nghiệm (phòng riêng)'],
+  ['KHO_TA', ['KHO_HC', 'XUONG'], 0.9, 'Kho thức ăn + kho hóa chất (vách ngăn, cửa riêng) + dụng cụ'],
+  ['NHA_PHAT', ['NHA_THOI', 'NHA_BOM'], 0.85, 'Nhà máy chung: máy phát + máy thổi + bơm'],
+  ['KHU_KT', ['BAO_VE'], 1, 'Cổng: khử trùng xe, người + bảo vệ'],
+];
+export function mergeLean(list) {
+  const out = [], used = new Set();
+  for (const [main, others, k, label] of LEAN_MERGE) {
+    const grp = list.filter(x => x.type === main || others.includes(x.type));
+    if (grp.length < 2) continue;
+    const type = grp.some(x => x.type === main) ? main : grp[0].type;
+    grp.forEach(x => used.add(x));
+    out.push({ type, area: grp.reduce((t, x) => t + x.area, 0) * k, basis: `${label}: ${grp.map(x => `${btype(x.type).label} ${Math.round(x.area)} m²`).join(' + ')}${k < 1 ? ` × ${k}` : ''}`, includes: grp.map(x => x.type).filter(t => t !== type) });
+  }
+  return [...out, ...list.filter(x => !used.has(x))];
+}
+export const buildingLabel = b => btype(b.type).label + ((b.includes || []).length ? ' + ' + b.includes.map(t => btype(t).label.toLowerCase()).join(' + ') : '');
+
 // Nhu cầu công trình theo quy mô farm (r: kết quả computeAll, chưa có công trình)
 export function buildingNeeds(r, s, econ) {
   const cult = r.culturePonds.filter(p => !p.error), n = cult.length;
@@ -56,7 +86,8 @@ export function buildingNeeds(r, s, econ) {
   add('BAO_VE', 9, 'Nhà bảo vệ tại cổng');
   add('SAN_BUN', Math.max(small ? 10 : 20, (r.waste ? r.waste.wet : 0) / 0.4), `Bùn ướt ${(r.waste ? r.waste.wet : 0).toFixed(1)} m³/vụ, phơi dày 0,4 m`);
   add('XUONG', small ? 12 : 24, 'Sửa chữa quạt, bơm; kho phụ tùng, bạt');
-  return { list: out, staff: st, feedDay, tba, kw };
+  const lean = isLean(s, r);
+  return { list: lean ? mergeLean(out) : out, lean, staff: st, feedDay, tba, kw };
 }
 
 // Tự bố trí: các hàng phía dưới toàn bộ ao / trạm, cách 25 m; công trình cổng (bảo vệ, khử trùng) ở đầu hàng
@@ -76,6 +107,7 @@ export function autoBuildings(s, r, econ) {
     if (x + l > x1 && x > x0) { x = x0; y -= rowH + 6000; rowH = 0; }
     used[t.prefix] = (used[t.prefix] || 0) + 1;
     const b = { name: t.prefix + String(used[t.prefix]).padStart(2, '0'), type: n.type, w: l, l: w, x: x + l / 2, y: y - w / 2, angle: 0, note: n.basis };
+    if (n.includes && n.includes.length) b.includes = n.includes.slice();
     x += l + 4000; rowH = Math.max(rowH, w);
     return b;
   });

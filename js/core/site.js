@@ -175,7 +175,7 @@ export function siteChecks(s, r, proj) {
   for (const p of r.ponds) if (p.crest != null && p.water != null && p.crest - p.water < Number(site.rainDay) + 100)
     add('CẢNH BÁO', p.name, `Chiều cao an toàn ${(p.crest - p.water).toFixed(0)} mm < mưa 1 ngày ${site.rainDay} + 100 mm: cần cửa tràn hoặc hạ mực nước.`);
   // điều kiện cơ sở nuôi / an toàn sinh học (tham khảo QCVN 02-19:2014/BNNPTNT, kiểm tra bản hiện hành)
-  const roles = new Set(r.ponds.map(p => p.role)), bt = new Set((s.buildings || []).map(b => b.type));
+  const roles = new Set(r.ponds.map(p => p.role)), bt = new Set((s.buildings || []).flatMap(b => [b.type, ...(b.includes || [])]));
   const eqKinds = new Set(r.equipList.map(e => e.kind));
   const floodOk = flood == null ? null : !r.ponds.some(p => p.crest < flood + fb);
   const compliance = [

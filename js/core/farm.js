@@ -6,7 +6,7 @@ export function projectDefaults() {
     name: 'FARM TÔM 01', site: '', owner: '', designer: '', source: 0, salinity: 20, ground: 0, tideHigh: 1500, tideLow: -1000, area: 5,
     species: 0, stages: 1, pondType: 2, nurseryType: 0, nurseryRoof: true, discharge: 0, aeration: 0,
     d1: 25, m1: 2000, s1: 90, c1: 1000, d2: 30, m2: 400, s2: 90, c2: 200, d3: 60, m3: 150, s3: 85, c3: 40,
-    exchange: 10, cycles: 3,
+    exchange: 10, cycles: 3, mode: 0,
   };
 }
 const ROWS = { 0: [3], 1: [1, 3], 2: [1, 2, 3] };
@@ -159,13 +159,22 @@ export function sizeFor(volume, ratio, m, crest, bottom, water) {
   return [1000 * Math.ceil(ratio * w / 1000 - 1e-9), w];
 }
 // Kế hoạch ao phụ trợ theo ao nuôi (tf7:aux-plan): [{role, length, width, volume}]
-export function auxPlan(culturePonds, project, rules) {
+export function auxPlan(culturePonds, project, rules, lean = false) {
   const vC = culturePonds.reduce((s, p) => s + p.volume, 0), aC = culturePonds.reduce((s, p) => s + p.area, 0);
   const qOut = vC * project.exchange / 100, qIn = qOut + aC * rules.loss / 1000;
   const big = culturePonds.reduce((b, p) => (!b || p.volume > b.volume ? p : b), null);
   const aNuoi = culturePonds.filter(p => p.role === 'NUOI').reduce((s, p) => s + p.area, 0);
   const sludge = aNuoi * stageYield(project, 'NUOI') * rules.fcr * rules.sludge / 50;
   const lv = levelsFor(project.ground);
+  if (lean) {
+    // Tối giản: 3 ao — chứa + lắng + lọc, xử lý + sẵn sàng, lắng + xử lý thải (bùn ra sân phơi)
+    const v = role => auxVolume(role, qIn, qOut, big ? big.volume : 0, sludge, rules);
+    return [
+      { role: 'CHUA', volume: v('CHUA') + qIn, merged: ['CHUA', 'LANG', 'LOC'], note: 'Tối giản: ao chứa + lắng (3 vách ngăn) + lọc' },
+      { role: 'XULY', volume: v('SANSANG'), merged: ['XULY', 'SANSANG'], note: 'Tối giản: ao xử lý + sẵn sàng cấp' },
+      { role: 'LANGTHAI', volume: Math.max(v('LANGTHAI'), qOut * rules.hrt), merged: ['LANGTHAI', 'XULYTHAI', 'XULYCUOI', 'LANGBUN'], note: 'Tối giản: ao lắng + xử lý thải; bùn ra sân phơi' },
+    ].map(p => { const [len, wid] = sizeFor(p.volume, 1.5, 1.5, lv.crest, lv.bottom, lv.water); return { ...p, length: len, width: wid }; });
+  }
   return AUX_ORDER.map(role => {
     const vol = auxVolume(role, qIn, qOut, big ? big.volume : 0, sludge, rules);
     const [len, wid] = sizeFor(vol, 1.5, 1.5, lv.crest, lv.bottom, lv.water);

@@ -3,7 +3,7 @@ import * as C from '../core/catalog.js';
 import { projectInfoLines } from '../core/farm.js';
 import { APP } from '../core/project.js';
 import { SOILS } from '../core/site.js';
-import { btype } from '../core/buildings.js';
+import { btype, buildingLabel } from '../core/buildings.js';
 import { ECON_FIELDS } from '../core/economics.js';
 
 const r2 = (x, d = 2) => x == null || !Number.isFinite(Number(x)) ? '' : Math.round(Number(x) * 10 ** d) / 10 ** d;
@@ -13,7 +13,7 @@ export function sheets(r, s) {
   const out = [];
   const p = typeof r.project === 'object' ? r.project : null;
   out.push({ name: 'Dự án', cols: ['Hạng mục', 'Nội dung'], rows: [
-    ['Phần mềm', `${APP.name} ${APP.version}`], ['Tên dự án', s.project.name], ['Địa điểm', s.project.site], ['Chủ đầu tư', s.project.owner], ['Đơn vị thiết kế', s.project.designer], ['Ngày xuất', new Date().toLocaleDateString('vi-VN')],
+    ['Phần mềm', `${APP.name} ${APP.version}`], ['Chế độ bố trí', `${r.lean ? 'Tối giản' : 'Đầy đủ'}${Number(s.project.mode) ? '' : ' (tự động)'}`], ['Tên dự án', s.project.name], ['Địa điểm', s.project.site], ['Chủ đầu tư', s.project.owner], ['Đơn vị thiết kế', s.project.designer], ['Ngày xuất', new Date().toLocaleDateString('vi-VN')],
     ...(p ? projectInfoLines(p).map((t, i) => [i ? '' : 'Tóm tắt', t]) : [['Lỗi dữ liệu dự án', r.project]]),
   ] });
   if (r.site) {
@@ -39,7 +39,7 @@ export function sheets(r, s) {
       c.model.spec.pipe, r2(c.pipe.length), c.src.ga || '', m(c.gaInvert), c.hydro && c.hydro.rec ? `${c.hydro.rec.pipe[1]} OD${c.hydro.rec.pipe[2]} PN${c.hydro.rec.pipe[4]}` : '',
       r2(c.cut, 1), r2(c.fill, 1), c.equip ? c.equip.fanQty : '', c.equip ? r2(c.equip.tube, 0) : '', c.equip ? r2(c.equip.air, 0) : '', c.o2 ? r2(c.o2.need) : '', c.o2 ? r2(c.o2.total) : '', '']) });
   out.push({ name: 'Ao phụ trợ', cols: ['Tên', 'Chức năng', 'Kết cấu', 'Dài m', 'Rộng m', 'Mái 1:m', 'Z bờ', 'Z nước', 'Z đáy', 'Z đất', 'Đáy dài m', 'Đáy rộng m', 'S nước m²', 'V nước m³', 'V toàn bộ m³', 'V gợi ý m³', 'Vách ngăn', 'Bờ m', 'Đào m³', 'Đắp m³', 'Lỗi'],
-    rows: r.auxPonds.map(a => a.error ? [a.name, C.roleLabel(a.role), ...Array(18).fill(''), a.error] : [a.name, C.roleLabel(a.role), a.data.constructionLabel, m(a.data.length, 2), m(a.data.width, 2), a.data.slope, m(a.data.crest), m(a.data.water), m(a.data.bottom), m(a.data.ground), m(a.data.bottomLength, 2), m(a.data.bottomWidth, 2), r2(a.data.areaWater), r2(a.data.volumeWater), r2(a.data.volumeTotal), r2(a.src.suggestedVolume, 0), a.data.baffles, m(a.data.levee, 1), r2(a.cut, 1), r2(a.fill, 1), '']) });
+    rows: r.auxPonds.map(a => a.error ? [a.name, C.auxTitle(a.src), ...Array(18).fill(''), a.error] : [a.name, C.auxTitle(a.src), a.data.constructionLabel, m(a.data.length, 2), m(a.data.width, 2), a.data.slope, m(a.data.crest), m(a.data.water), m(a.data.bottom), m(a.data.ground), m(a.data.bottomLength, 2), m(a.data.bottomWidth, 2), r2(a.data.areaWater), r2(a.data.volumeWater), r2(a.data.volumeTotal), r2(a.src.suggestedVolume, 0), a.data.baffles, m(a.data.levee, 1), r2(a.cut, 1), r2(a.fill, 1), '']) });
   out.push({ name: 'Hố ga', cols: ['Tên', 'Loại', 'Kích thước trong', 'Dày thành', 'Z đỉnh', 'Z sàn', 'Z đáy móng', 'Cao m', 'Số ống vào', 'Ống vào (Z đáy)', 'BT thành m³', 'BT đáy m³', 'BT nắp m³', 'Đổ về', 'Lỗi'],
     rows: r.gas.map(g => [g.name, g.kind === 'Round' ? 'Tròn' : 'Hộp', g.kind === 'Round' ? `D${g.diameter}` : `${g.length}×${g.width}`, g.wall, m(g.top), g.error ? '' : m(g.floor), g.error ? '' : m(g.bottom), g.volumes ? m(g.volumes.height, 2) : '', (g.inlets || []).length,
       (g.inlets || []).map(i => `${i.pond}: ${m(i.invert)}`).join('; '), g.volumes ? r2(g.volumes.wall) : '', g.volumes ? r2(g.volumes.base) : '', g.volumes ? r2(g.volumes.cover) : '', g.outlet || '', g.error || '']) });
@@ -56,7 +56,7 @@ export function sheets(r, s) {
     rows: r.ditches.map(d => d.error ? [d.name, '', '', '', '', '', '', '', '', '', '', '', '', '', d.error] : [d.name, (C.DITCH_TYPES.find(t => t.code === d.kind) || {}).label, r2(d.length / 1000), d.b, d.h, d.m, d.i, d.lining, m(d.zs), m(d.ze), r2(d.qmax, 0), r2(d.v), r2(d.vcut, 1), r2(d.liningArea, 1), d.ok == null ? '' : d.ok ? 'ĐẠT' : 'KHÔNG ĐẠT']) });
   if ((r.buildings || []).length || r.buildingNeeds) out.push({ name: 'Công trình', cols: ['Ký hiệu', 'Công trình', 'Dài m', 'Rộng m', 'Diện tích m²', 'X (m)', 'Y (m)', 'Ghi chú'], rows: [
     ...(r.buildings || []).map(b => [b.name, b.typeLabel, m(b.w, 2), m(b.l, 2), r2(b.area, 1), m(b.x, 2), m(b.y, 2), b.note || '']),
-    ...(r.buildingNeeds ? [[], ['NHU CẦU THEO QUY MÔ', 'Công trình', 'Cần m²', '', '', '', '', 'Cơ sở tính'], ...r.buildingNeeds.list.map(x => ['', btype(x.type).label, r2(x.area, 0), '', '', '', '', x.basis]),
+    ...(r.buildingNeeds ? [[], ['NHU CẦU THEO QUY MÔ', 'Công trình', 'Cần m²', '', '', '', '', 'Cơ sở tính'], ...r.buildingNeeds.list.map(x => ['', buildingLabel(x), r2(x.area, 0), '', '', '', '', x.basis]),
       [], ['Nhân sự', r.buildingNeeds.staff.total], ['Trạm biến áp đề nghị kVA', r.buildingNeeds.tba.kva]] : []),
   ] });
   if (p) {

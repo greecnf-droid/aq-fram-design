@@ -382,3 +382,29 @@ for (const t of TEMPLATES) test(`Trường hợp "${t.label}": thiết kế tự
   ok(r.counts.error === 0, r.issues.filter(i => i.sev === 'LỖI').map(i => i.where + ': ' + i.msg).join(' | '));
   ok(reportHtml(r, s).includes('id="c19"') && exportDxf(r, s).includes('KT-07') && sheets(r, s).length >= 15);
 });
+
+// ---- Chế độ tối giản ----
+import { compareModes } from '../js/core/project.js';
+import { mergeLean } from '../js/core/buildings.js';
+test('Tối giản tự động cho hộ nhỏ: 3 ao phụ trợ gộp, công trình gộp, 0 lỗi, cân bằng nước đạt, ATSH vẫn đạt', () => {
+  const s = TEMPLATES.find(t => t.key === 'honho').build(), r = computeAll(s);
+  ok(r.lean && s.aux.length === 3 && s.aux.every(a => a.merged && a.merged.length >= 2), s.aux.map(a => a.role).join());
+  ok(r.counts.error === 0 && r.water.items.every(i => i.ok !== false), r.water.items.filter(i => i.ok === false).map(i => i.label).join());
+  ok(s.buildings.length < 10 && s.buildings.some(b => (b.includes || []).includes('KHO_HC')));
+  ok(r.site.compliance.filter(c => c.ok === false).length === 0, r.site.compliance.filter(c => c.ok === false).map(c => c.label).join());
+  ok(C.auxTitle(s.aux[0]).includes('+'));
+});
+test('Chế độ: Đầy đủ ép 9 ao phụ trợ; Tối giản áp được cho farm lớn 0 lỗi', () => {
+  const s = TEMPLATES.find(t => t.key === 'honho').build(); s.project.mode = 1; designAll(s); ok(s.aux.length === 9 && !computeAll(s).lean);
+  const b = sampleState(); b.project.mode = 2; designAll(b); const r = computeAll(b);
+  ok(r.lean && b.aux.length === 3 && r.counts.error === 0, r.issues.filter(i => i.sev === 'LỖI').map(i => i.msg).join(' | '));
+});
+test('So sánh chế độ: tối giản ít ao, ít đất, vốn thấp hơn đầy đủ; không đổi dự án gốc', () => {
+  const s = TEMPLATES.find(t => t.key === 'honho').build(), before = JSON.stringify(s), [F, L] = compareModes(s);
+  ok(F.aux === 9 && L.aux === 3 && L.capex < F.capex && L.land < F.land && L.bldArea <= F.bldArea, JSON.stringify([F.capex, L.capex]));
+  ok(JSON.stringify(s) === before);
+});
+test('Gộp công trình: diện tích = tổng × hệ số, giữ loại chính, ghi loại gộp', () => {
+  const m = mergeLean([{ type: 'VP', area: 20 }, { type: 'LAB', area: 10 }, { type: 'NHA_O', area: 30 }, { type: 'SAN_BUN', area: 15 }]);
+  const v = m.find(x => x.type === 'VP'); near(v.area, 48, 1e-9); ok(v.includes.join() === 'LAB,NHA_O' && m.some(x => x.type === 'SAN_BUN') && m.length === 2);
+});

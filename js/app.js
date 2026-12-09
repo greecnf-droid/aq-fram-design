@@ -1,7 +1,7 @@
 // AQ FRAM DESIGN — ứng dụng chính: trạng thái, hoàn tác, tự lưu, điều hướng các bước, liên kết khung vẽ.
 import { h, toast, download, slug, confirmBox } from './ui/dom.js';
 import * as C from './core/catalog.js';
-import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid, designAll, autoGas, linkGaOutlets, autoBoundary, autoDrain, applyTerrain, autoBuild, balanceStages, centerInBoundary, TEMPLATES } from './core/project.js';
+import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid, designAll, compareModes, autoGas, linkGaOutlets, autoBoundary, autoDrain, applyTerrain, autoBuild, balanceStages, centerInBoundary, TEMPLATES } from './core/project.js';
 import { siteDefaults } from './core/site.js';
 import { priceDefaults, econDefaults } from './core/economics.js';
 import { gaDefaults, ditchDefaults } from './core/ditch.js';
@@ -118,8 +118,20 @@ class App {
     this.select({ type: 'line', name }, { keepCanvas: true });
     toast(`Đã vẽ tuyến ${name}. Nhập lưu lượng / tải ở bảng bên trái để kiểm tra.`, 'ok');
   }
+  setMode(mode) {
+    const label = { 0: 'Tự động', 1: 'Đầy đủ', 2: 'Tối giản' }[mode];
+    if (!confirmBox(`Chuyển sang chế độ "${label}" và thiết kế lại ao phụ trợ, trạm, tuyến, công trình? (Hoàn tác được bằng Ctrl+Z)`)) { this.render(); return; }
+    this._cmp = null;
+    const r = this.mutate(() => { this.state.project.mode = mode; return designAll(this.state); }, `Đã chuyển chế độ ${label} và thiết kế lại`);
+    this.canvas.fit(); return r;
+  }
+  compare() {
+    try { const t0 = Date.now(); this._cmp = { rows: compareModes(this.state), at: new Date().toLocaleTimeString('vi-VN'), ms: Date.now() - t0 }; }
+    catch (e) { toast('Lỗi so sánh: ' + (e.message || e), 'bad'); return; }
+    this.render();
+  }
   setBoundary(pts) {
-    this.mutate(() => { this.state.site.boundary = pts.map(p => [Math.round(p[0]), Math.round(p[1])]); }, `Đã vẽ ranh giới ${pts.length} mốc`);
+    this.mutate(() => { this.state.site.boundary = pts.map(p => [Math.round(p[0]), Math.round(p[1])]); this.state.site.autoBoundary = false; }, `Đã vẽ ranh giới ${pts.length} mốc`);
     this.go('site');
   }
   loadTemplate(key) {

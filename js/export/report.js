@@ -6,7 +6,7 @@ import { sitePlan, pondPlan, pondSection, auxSection, gaSection } from '../draw/
 import { staticSvg } from '../draw/svg.js';
 import { ganttSvg } from '../core/economics.js';
 import { SOILS } from '../core/site.js';
-import { btype } from '../core/buildings.js';
+import { btype, buildingLabel } from '../core/buildings.js';
 import { DRAWING_SHEETS } from './dxf.js';
 
 const e = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -36,7 +36,7 @@ export function reportHtml(r, s) {
   // Mục lục (điền sau khi đánh số chương)
   const tocAt = parts.length; parts.push('');
   // 1
-  parts.push(`<section>${H('Thông tin dự án', 'Project information')}${p ? `<ul>${projectInfoLines(p).map(t => `<li>${e(t)}</li>`).join('')}</ul>
+  parts.push(`<section>${H('Thông tin dự án', 'Project information')}<p>Chế độ bố trí: <b>${r.lean ? 'Tối giản' : 'Đầy đủ'}</b>${Number(s.project.mode) ? '' : ' (tự động theo quy mô)'} — ${r.lean ? '3 ao phụ trợ, công trình gộp' : '9 ao phụ trợ, công trình riêng'}.</p>${p ? `<ul>${projectInfoLines(p).map(t => `<li>${e(t)}</li>`).join('')}</ul>
     ${tbl(['Giai đoạn', 'Số ngày', 'Mật độ con/m²', 'Tỷ lệ sống %', 'Cỡ thu con/kg'], p.stageList.map(x => [x.label, x.days, x.density, x.survival, x.size]))}` : `<p class="bad">Dữ liệu dự án lỗi: ${e(r.project)}</p>`}</section>`);
   // 2
   const site = sitePlan(r, s, { layers: { detail: false } });
@@ -74,9 +74,9 @@ export function reportHtml(r, s) {
     ${c0 && c0.hydro ? `<h3>Thủy lực ống siphon ao ${e(c0.name)} / Siphon pipe hydraulics</h3><ul class="small">${c0.hydro.report.map(t => `<li>${e(t)}</li>`).join('')}</ul>` : ''}</section>`);
   // 4
   const a0 = r.auxPonds.find(a => !a.error);
-  parts.push(`<section>${H('Ao phụ trợ', 'Auxiliary ponds')}
+  parts.push(`<section>${H('Ao phụ trợ', 'Auxiliary ponds')}${r.lean ? `<p><b>Chế độ tối giản:</b> gộp 9 chức năng thành 3 ao — ao chứa + lắng (3 vách ngăn) + lọc; ao xử lý + sẵn sàng cấp; ao lắng + xử lý thải. Bùn thải ra sân phơi bùn. Thể tích vẫn đảm bảo số ngày dự trữ nước cấp, nạp đầy ao nuôi lớn nhất và thời gian lưu nước thải.</p>` : ''}
     <p>Thể tích gợi ý: ao chứa ≥ max(ngày dự trữ × nước cấp/ngày, ao nuôi lớn nhất); ao lắng, lọc, xử lý = 1 ngày cấp; ao sẵn sàng ≥ ao nuôi lớn nhất; ao lắng thải ≥ ao nuôi lớn nhất (xả thu hoạch); tối thiểu 200 m³. Thể tích lăng trụ cụt theo Simpson.</p>
-    ${tbl(['Ao', 'Chức năng', 'Kết cấu', 'Kích thước m', 'Mái', 'Z bờ', 'Z nước', 'Z đáy', 'V nước m³', 'V gợi ý', 'Đào m³', 'Đắp m³'], r.auxPonds.map(a => a.error ? [a.name, C.roleLabel(a.role), 'LỖI: ' + a.error, '', '', '', '', '', '', '', '', ''] : [a.name, C.roleLabel(a.role), a.data.constructionLabel, `${nf(a.data.length / 1000, 1)}×${nf(a.data.width / 1000, 1)}`, '1:' + a.data.slope, zm(a.data.crest), zm(a.data.water), zm(a.data.bottom), nf(a.volume, 0), nf(a.src.suggestedVolume, 0), nf(a.cut, 0), nf(a.fill, 0)]))}
+    ${tbl(['Ao', 'Chức năng', 'Kết cấu', 'Kích thước m', 'Mái', 'Z bờ', 'Z nước', 'Z đáy', 'V nước m³', 'V gợi ý', 'Đào m³', 'Đắp m³'], r.auxPonds.map(a => a.error ? [a.name, C.auxTitle(a.src), 'LỖI: ' + a.error, '', '', '', '', '', '', '', '', ''] : [a.name, C.auxTitle(a.src), a.data.constructionLabel, `${nf(a.data.length / 1000, 1)}×${nf(a.data.width / 1000, 1)}`, '1:' + a.data.slope, zm(a.data.crest), zm(a.data.water), zm(a.data.bottom), nf(a.volume, 0), nf(a.src.suggestedVolume, 0), nf(a.cut, 0), nf(a.fill, 0)]))}
     ${a0 ? fig(staticSvg(auxSection(a0, 3), 1000, 300), `Hình 4. Mặt cắt ngang ao ${a0.name} (tỷ lệ đứng ×3).`) : ''}
     <h3>Trình tự cao độ mực nước</h3><ul>${r.chains.map(c => `<li>${c.ok ? '✔' : '✘'} ${e(c.text)}${c.ok ? '' : ' — đoạn này dùng bơm'}</li>`).join('')}</ul></section>`);
   // 5
@@ -104,7 +104,7 @@ export function reportHtml(r, s) {
     parts.push(`<section>${H('Công trình phụ trợ & hạ tầng', 'Support buildings & infrastructure')}
     ${nd ? kvs([['Nhân sự vận hành', `${nd.staff.total} người (${nd.staff.workers} công nhân + ${nd.staff.base} quản lý / kỹ thuật)`], ['Thức ăn cao điểm', nf(nd.feedDay, 0) + ' kg/ngày'], ['Công suất điện lắp đặt', nf(nd.kw, 1) + ' kW'],
       ['Trạm biến áp đề nghị', `${nd.tba.kva} kVA (S cần ${nf(nd.tba.need, 0)} kVA, hệ số đồng thời 0,8, cosφ 0,8, dự phòng 10 %)`], ['Lưới điện trung thế', st.gridKm == null || st.gridKm === '' ? 'chưa có số liệu' : st.gridKm === 0 ? 'không có — chạy máy phát' : `cách ${st.gridKm} km`]]) : ''}
-    ${nd ? `<h3>Nhu cầu theo quy mô</h3>${tbl(['Công trình', 'Cần m²', 'Đã bố trí m²', 'Kết luận', 'Cơ sở tính'], nd.list.map(x => [btype(x.type).label, nf(x.area, 0), nf(have.get(x.type) || 0, 0), ok((have.get(x.type) || 0) >= x.area * 0.9), x.basis]))}` : ''}
+    ${nd ? `<h3>Nhu cầu theo quy mô</h3>${tbl(['Công trình', 'Cần m²', 'Đã bố trí m²', 'Kết luận', 'Cơ sở tính'], nd.list.map(x => [buildingLabel(x), nf(x.area, 0), nf(have.get(x.type) || 0, 0), ok((have.get(x.type) || 0) >= x.area * 0.9), x.basis]))}` : ''}
     ${(r.buildings || []).length ? `<h3>Danh sách công trình</h3>${tbl(['Ký hiệu', 'Công trình', 'Dài m', 'Rộng m', 'Diện tích m²', 'Tâm X, Y (m)'], r.buildings.map(b => [b.name, b.typeLabel, nf(b.w / 1000, 1), nf(b.l / 1000, 1), nf(b.area, 0), `${nf(b.x / 1000, 1)}, ${nf(b.y / 1000, 1)}`]), ['Tổng', '', '', '', nf(r.buildings.reduce((t, b) => t + b.area, 0), 0), ''])}` : '<p class="warn">Chưa bố trí công trình phụ trợ.</p>'}
     <h3>Hạ tầng bao</h3>${kvs([['Hàng rào bao', st.fence ? 'Có' : 'Không'], ['Rào chắn cua', st.crabFence ? 'Có' : 'Không'], ['Lưới chắn chim ao nuôi', st.birdNet ? 'Có' : 'Không'], ['Khu khử trùng cổng', st.disinfect ? 'Có' : 'Không'], ['Đường vào cho xe tải', st.roadAccess ? 'Có' : 'Chưa']])}
     <p class="small">Kích thước công trình là quy mô sơ bộ để bố trí mặt bằng và khái toán; kết cấu, kiến trúc, điện nước trong nhà, PCCC lập ở hồ sơ riêng.</p></section>`);

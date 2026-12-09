@@ -8,7 +8,7 @@ import { PIPE_CATALOG } from '../core/pipes.js';
 import { catalogCsv, parseCatalogLine } from '../core/equipment.js';
 import { download } from './dom.js';
 import { SOILS, parseLevels, levelsText } from '../core/site.js';
-import { BUILDING_TYPES, btype, dims } from '../core/buildings.js';
+import { BUILDING_TYPES, btype, dims, MODES, LEAN_MERGE, buildingLabel } from '../core/buildings.js';
 import { PRICE_FIELDS, ECON_FIELDS, priceDefaults, econDefaults, ganttSvg } from '../core/economics.js';
 
 export const STEPS = [
@@ -61,6 +61,7 @@ function project(app) {
       Number(p.stages) ? field('Ao ương có mái che', checkInput(p, 'nurseryRoof', app.commit)) : null,
       S(app, p, 'aeration', 'Công nghệ oxy', listOpt(L.aeration), { number: true }), S(app, p, 'discharge', 'Nước thải', listOpt(L.discharge), { number: true }),
       N(app, p, 'exchange', 'Thay nước', '%/ngày'), N(app, p, 'cycles', 'Số vụ / năm', 'vụ')),
+    modeCard(app),
     card('Thông số các giai đoạn', h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl inputs' },
       h('thead', null, h('tr', null, ['Giai đoạn', 'Số ngày', 'Mật độ (con/m²)', 'Tỷ lệ sống (%)', 'Cỡ thu (con/kg)'].map(t => h('th', null, t)))),
       h('tbody', null, stageRows.map(row => h('tr', null, h('td', null, rowName(row)), ['d', 'm', 's', 'c'].map(k => h('td', null, numInput(p, k + row, app.commit))))))))),
@@ -68,6 +69,32 @@ function project(app) {
     card('Bắt đầu nhanh', h('p', { class: 'muted' }, 'Thiết kế tự động sẽ chọn ống siphon đạt thủy lực, gợi ý 9 loại ao phụ trợ theo thể tích, chọn trạm bơm / máy thổi / máy phát và tự nối mạng tuyến.'),
       h('div', { class: 'row' }, btn('⚙ Thiết kế tự động toàn bộ', () => app.auto('all'), 'primary'), btn('Nạp dự án mẫu', () => app.loadSample()), btn('Dự án mới', () => app.newProject()))),
   ];
+}
+
+// ============ CHẾ ĐỘ BỐ TRÍ (ĐẦY ĐỦ / TỐI GIẢN) ============
+function modeCard(app) {
+  const s = app.state, r = app.result, cur = Number(s.project.mode) || 0;
+  const sel = h('select', null, MODES.map(([v, t]) => h('option', { value: String(v), selected: cur === v }, t)));
+  sel.addEventListener('change', () => app.setMode(Number(sel.value)));
+  return card('Chế độ bố trí', field('Chế độ', sel, 'Đổi chế độ sẽ thiết kế lại ao phụ trợ, trạm, tuyến, công trình'),
+    h('p', null, 'Đang áp dụng: ', r.lean ? badge('TỐI GIẢN', 'ok') : badge('ĐẦY ĐỦ'), r.lean
+      ? ' — 3 ao phụ trợ (chứa + lắng + lọc; xử lý + sẵn sàng; lắng + xử lý thải), công trình gộp: nhà điều hành – ở – ăn – kiểm nghiệm, kho thức ăn – hóa chất – dụng cụ, nhà máy chung, cổng khử trùng – bảo vệ.'
+      : ' — 9 ao phụ trợ theo TAOFARM, mỗi công trình riêng.'),
+    h('p', { class: 'muted small' }, 'Tối giản phù hợp hộ nhỏ, farm thử nghiệm: giảm số ao, bờ bao, diện tích xây dựng và vốn đầu tư; vẫn giữ đủ thể tích dự trữ nước cấp, nước đã xử lý, thời gian lưu nước thải và các điều kiện an toàn sinh học (kho hóa chất, phòng kiểm nghiệm là phòng riêng trong nhà gộp).'),
+    h('div', { class: 'row' }, btn('So sánh Đầy đủ / Tối giản', () => { app.compare(); app.go('econ'); })));
+}
+function compareCard(app) {
+  const c = app._cmp; if (!c) return card('So sánh Đầy đủ / Tối giản', h('p', { class: 'muted' }, 'Thiết kế thử hai chế độ trên bản sao dự án (không thay đổi dự án đang mở) và so sánh vốn đầu tư, chiếm đất, hiệu quả.'), btn('So sánh ngay', () => app.compare(), 'primary'));
+  const [F, L] = c.rows, d = (a, b) => b - a, pc = (a, b) => a ? ` (${b - a >= 0 ? '+' : ''}${fmt(100 * (b - a) / a, 1)} %)` : '';
+  const row = (label, f, n = 0, u = '') => [label, F.error ? '—' : fmt(f(F), n) + u, L.error ? '—' : fmt(f(L), n) + u, F.error || L.error ? '' : (d(f(F), f(L)) >= 0 ? '+' : '') + fmt(d(f(F), f(L)), n) + pc(f(F), f(L))];
+  const rows = [row('Số ao phụ trợ', x => x.aux), row('Mặt nước ao phụ trợ', x => x.auxArea, 0, ' m²'), row('V nước ao phụ trợ', x => x.auxVol, 0, ' m³'), row('Số công trình', x => x.buildings), row('Diện tích xây dựng', x => x.bldArea, 0, ' m²'),
+    row('Diện tích khu đất', x => x.land, 0, ' m²'), row('Tổng đầu tư', x => x.capex / 1e6, 0, ' tr.đ'), row('Chi phí / vụ', x => x.opex / 1e6, 0, ' tr.đ'), row('Lãi / vụ', x => x.profit / 1e6, 0, ' tr.đ'), row('Hoàn vốn', x => x.payback || 0, 1, ' năm'),
+    row('Lỗi / cảnh báo', x => x.errors), row('Hạng mục cân bằng nước không đạt', x => x.water)];
+  const groups = [...new Set([...Object.keys(F.byGroup || {}), ...Object.keys(L.byGroup || {})])];
+  return card('So sánh Đầy đủ / Tối giản', h('p', { class: 'muted small' }, `Tính lúc ${c.at} (${c.ms} ms) trên bản sao dự án.`),
+    table([{ t: 'Chỉ tiêu', k: 0 }, { t: 'Đầy đủ', k: 1 }, { t: 'Tối giản', k: 2 }, { t: 'Chênh lệch', k: 3 }], rows, { compact: true }),
+    h('details', null, h('summary', null, 'Đầu tư theo nhóm (tr.đ)'), table([{ t: 'Nhóm', k: 0 }, { t: 'Đầy đủ', k: 1, n: 0 }, { t: 'Tối giản', k: 2, n: 0 }], groups.map(g => [g, (F.byGroup[g] || 0) / 1e6, (L.byGroup[g] || 0) / 1e6]), { compact: true })),
+    h('div', { class: 'row' }, btn('Áp dụng Đầy đủ', () => app.setMode(1)), btn('Áp dụng Tối giản', () => app.setMode(2), 'primary'), btn('Tính lại', () => app.compare())));
 }
 
 // ============ KHU ĐẤT ============
@@ -78,7 +105,7 @@ function parsePts(t) { return String(t || '').split(/[;\n]+/).map(x => x.trim().
 function site(app) {
   const s = app.state, r = app.result, st = s.site, sc = r.site;
   const bta = h('textarea', { rows: 4, placeholder: '0 0; 200000 0; 200000 150000; 0 150000' }, ptsText(st.boundary));
-  bta.addEventListener('change', () => { const p = parsePts(bta.value); if (p.length && p.length < 3) return toast('Ranh giới cần ≥ 3 mốc', 'bad'); app.mutate(() => { st.boundary = p; }, p.length ? `Đã cập nhật ranh giới ${p.length} mốc` : 'Đã xóa ranh giới'); });
+  bta.addEventListener('change', () => { const p = parsePts(bta.value); if (p.length && p.length < 3) return toast('Ranh giới cần ≥ 3 mốc', 'bad'); app.mutate(() => { st.boundary = p; st.autoBoundary = false; }, p.length ? `Đã cập nhật ranh giới ${p.length} mốc` : 'Đã xóa ranh giới'); });
   const lta = h('textarea', { rows: 6, placeholder: 'x y z (mm) mỗi dòng, ví dụ:\n0 0 800\n100000 0 650' }, levelsText(st.levels));
   lta.addEventListener('change', () => app.mutate(() => { st.levels = parseLevels(lta.value); }, 'Đã cập nhật điểm cao độ — nhấn "Áp cao độ cho ao" để tính lại đào đắp'));
   const soilSel = h('select', null, h('option', { value: '', selected: st.soil == null || st.soil === '' }, '— chưa khảo sát —'), SOILS.map((x, i) => h('option', { value: String(i), selected: String(st.soil) === String(i) }, x.label)));
@@ -130,9 +157,10 @@ function build(app) {
     nd ? h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('b', null, nd.staff.total), h('span', null, `Nhân sự (${nd.staff.workers} CN + ${nd.staff.base} QL)`)),
       h('div', { class: 'kpi' }, h('b', null, fmt(nd.feedDay, 0)), h('span', null, 'kg thức ăn / ngày cao điểm')), h('div', { class: 'kpi' }, h('b', null, fmt(nd.kw, 0)), h('span', null, 'kW lắp đặt')),
       h('div', { class: 'kpi' }, h('b', null, nd.tba.kva), h('span', null, 'kVA trạm biến áp đề nghị'))) : null,
-    nd ? card('Nhu cầu công trình theo quy mô', table([{ t: 'Công trình', f: x => btype(x.type).label }, { t: 'Cần m²', k: 'area', n: 0 }, { t: 'Đã bố trí m²', f: x => have.get(x.type) || 0, n: 0 }, { t: '', f: x => verdict((have.get(x.type) || 0) >= x.area * 0.9) }, { t: 'Cơ sở tính', k: 'basis' }], nd.list, { compact: true })) : null,
+    nd && nd.lean ? note('Chế độ tối giản: các công trình nhỏ được gộp (phòng riêng trong nhà chung). Đổi chế độ ở bước Dự án.', 'ok') : null,
+    nd ? card('Nhu cầu công trình theo quy mô', table([{ t: 'Công trình', f: x => buildingLabel(x) }, { t: 'Cần m²', k: 'area', n: 0 }, { t: 'Đã bố trí m²', f: x => have.get(x.type) || 0, n: 0 }, { t: '', f: x => verdict((have.get(x.type) || 0) >= x.area * 0.9) }, { t: 'Cơ sở tính', k: 'basis' }], nd.list, { compact: true })) : null,
     card(`Danh sách công trình (${s.buildings.length})`, h('div', { class: 'row' }, addSel, btn('+ Thêm', () => addB(addSel.value))),
-      table([{ t: 'Tên', k: 'name' }, { t: 'Loại', f: b => btype(b.type).label }, { t: 'Dài m', f: b => +b.w / 1000, n: 1 }, { t: 'Rộng m', f: b => +b.l / 1000, n: 1 }, { t: 'Diện tích m²', f: b => (+b.w) * (+b.l) / 1e6, n: 0 }, { t: 'X', f: b => +b.x / 1000, n: 1 }, { t: 'Y', f: b => +b.y / 1000, n: 1 }],
+      table([{ t: 'Tên', k: 'name' }, { t: 'Loại', f: b => buildingLabel(b) }, { t: 'Dài m', f: b => +b.w / 1000, n: 1 }, { t: 'Rộng m', f: b => +b.l / 1000, n: 1 }, { t: 'Diện tích m²', f: b => (+b.w) * (+b.l) / 1e6, n: 0 }, { t: 'X', f: b => +b.x / 1000, n: 1 }, { t: 'Y', f: b => +b.y / 1000, n: 1 }],
         s.buildings, { onRow: b => app.select({ type: 'bld', name: b.name }, { keepCanvas: true }), selected: b => sel && b.name === sel.name, foot: ['Tổng', '', '', '', s.buildings.reduce((t, b) => t + (+b.w) * (+b.l) / 1e6, 0), '', ''] })),
     sel ? [h('div', { class: 'selhead' }, h('h3', null, sel.name), h('div', { class: 'row' }, btn('Xóa', () => app.deleteSelected(), 'danger'))),
       grp('Thông số', T(app, sel, 'name', 'Tên'), S(app, sel, 'type', 'Loại', BUILDING_TYPES.map(t => [t.code, t.label])), N(app, sel, 'w', 'Kích thước theo X', 'mm'), N(app, sel, 'l', 'Kích thước theo Y', 'mm'),
@@ -153,6 +181,7 @@ function econ(app) {
       h('div', { class: 'kpi' }, h('b', null, fmt(f.prod, 0)), h('span', null, 'kg tôm / vụ')), h('div', { class: 'kpi' }, h('b', null, fmt(f.costPerKg, 0)), h('span', null, 'đ/kg giá thành')),
       h('div', { class: 'kpi ' + (f.profit > 0 ? 'ok' : 'bad') }, h('b', null, ty(f.profit)), h('span', null, 'triệu đ lãi / vụ')),
       h('div', { class: 'kpi ' + (f.payback && f.payback <= 5 ? 'ok' : 'warn') }, h('b', null, f.payback ? fmt(f.payback, 1) : '—'), h('span', null, 'năm hoàn vốn'))),
+    compareCard(app),
     pl ? card('Kế hoạch sản xuất', kv([['Chu kỳ 1 vụ (nuôi + chuẩn bị)', pl.cycleDays + ' ngày'], ['Số vụ tối đa / năm', pl.maxCycles], ['Con giống / vụ', fmt(pl.plPerCycle, 0) + ' con'], ['Sản lượng / năm', fmt(pl.prodYear, 0) + ' kg']]),
       table([{ t: 'Giai đoạn', k: 'label' }, { t: 'Số ao', k: 'ponds' }, { t: 'S m²', k: 'area', n: 0 }, { t: 'Thả (con)', k: 'stock', n: 0 }, { t: 'Ra (con)', k: 'out', n: 0 }, { t: 'Lứa / vụ sau', k: 'batches' }, { t: 'Cung / cần', f: x => x.ratio == null ? '—' : h('span', null, fmt(x.ratio, 2) + ' ', verdict(x.ratio >= 1)) }], pl.flow, { compact: true }),
       pl.flow.some(x => x.ratio != null && x.ratio < 1) ? h('div', { class: 'row' }, btn('Cân đối số ao giữa các giai đoạn', () => app.auto('balance'))) : null,
@@ -257,7 +286,7 @@ function aux(app) {
     head('Ao phụ trợ', 'Ao chứa, lắng, lọc, xử lý, sẵn sàng, lắng bùn, lắng thải, xử lý thải, xử lý cuối (TAOFARM GD2).', btn('⚙ Gợi ý theo ao nuôi', () => app.auto('aux'), 'primary')),
     card('Thêm ao phụ trợ', h('div', { class: 'row' }, selectInput(addSel, 'role', C.AUX_ROLES.map(x => [x.code, x.label]), (o, k, v) => { o[k] = v; }), btn('+ Thêm', () => add(addSel.role)))),
     card(`Danh sách (${s.aux.length})`, table([
-      { t: 'Tên', k: 'name' }, { t: 'Chức năng', f: a => C.roleLabel(a.role) }, { t: 'Kết cấu', f: a => a.data ? a.data.constructionLabel : badge('LỖI', 'bad') },
+      { t: 'Tên', k: 'name' }, { t: 'Chức năng', f: a => C.auxTitle(a.src) }, { t: 'Kết cấu', f: a => a.data ? a.data.constructionLabel : badge('LỖI', 'bad') },
       { t: 'Kích thước m', f: a => a.data ? `${fmt(a.data.length / 1000, 1)}×${fmt(a.data.width / 1000, 1)}` : '' }, { t: 'Z nước', f: a => a.data ? fm(a.data.water) : '' },
       { t: 'V nước m³', k: 'volume', n: 0 }, { t: 'V gợi ý', f: a => a.src.suggestedVolume, n: 0 }, { t: 'Đào m³', k: 'cut', n: 0 }, { t: 'Đắp m³', k: 'fill', n: 0 },
     ], r.auxPonds, { onRow: a => app.select({ type: 'aux', name: a.name }, { keepCanvas: true }), selected: a => sel && a.name === sel.name })),

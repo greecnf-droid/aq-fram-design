@@ -10,7 +10,7 @@ import { waterBalance, pondO2, airNeed, energy, supplyPump, waste, rectEarth, cu
 import { ditchData, ditchDefaults, gaDefaults, gaLevels, gaVolumes, gaFlow } from './ditch.js';
 import { bomDefaults, row, summarize } from './bom.js';
 import { SOILS, siteDefaults, siteChecks, boundaryOf, groundAt, drainDitch, footprints } from './site.js';
-import { buildingNeeds, autoBuildings, btype } from './buildings.js';
+import { buildingNeeds, autoBuildings, btype, isLean, buildingLabel } from './buildings.js';
 import { priceDefaults, econDefaults, productionPlan, capex, finance } from './economics.js';
 import { perimeter as polyPerimeter } from './geom.js';
 
@@ -104,7 +104,7 @@ export function applyAuxPlan(s) {
   if (typeof r.project === 'string') return r.project;
   const cult = r.culturePonds.filter(p => !p.error);
   if (!cult.length) return 'Chưa có ao nuôi hợp lệ để gợi ý ao phụ trợ.';
-  const plan = auxPlan(cult, r.project, s.rules);
+  const lean = isLean(s, r), plan = auxPlan(cult, r.project, s.rules, lean);
   const maxY = Math.max(...cult.map(p => p.y + p.halfSize)), minX = Math.min(...cult.map(p => p.x - p.halfSize));
   const maxX = Math.max(...cult.map(p => p.x + p.halfSize));
   let x = minX, y = maxY;
@@ -118,6 +118,7 @@ export function applyAuxPlan(s) {
     pl = { ...pl, length: len, width: wid };
     const a = { ...def, name: role.prefix + '01', length: pl.length, width: pl.width, ground: r.project.ground, ...lv, suggestedVolume: pl.volume };
     if (def.construction === 2) a.slope = 0;
+    if (pl.merged) { a.note = pl.note; a.merged = pl.merged; if (pl.role === 'CHUA') a.baffles = 3; }
     a.angle = 0;
     if (C.SUPPLY_ROLES.includes(pl.role)) { a.x = x + pl.length / 2 + a.levee; a.y = maxY + 25000 + pl.width / 2; x += pl.length + 2 * a.levee + 8000; }
     else { a.x = maxX + 30000 + pl.length / 2 + a.levee; a.y = y - pl.width / 2 - a.levee; y -= pl.width + 2 * a.levee + 8000; }
@@ -360,6 +361,7 @@ export function autoBoundary(s) {
   const x0 = r100(Math.min(...xs) - m), x1 = r100(Math.max(...xs) + m), y0 = r100(Math.min(...ys) - m), y1 = r100(Math.max(...ys) + m);
   s.site.boundary = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
   s.project.area = Math.round((x1 - x0) * (y1 - y0) / 1e10 * 100) / 100;
+  s.site.autoBoundary = true;
   return null;
 }
 // Căn bố cục vào giữa ranh giới cho trước
@@ -391,11 +393,22 @@ export function designAll(s, opt = {}) {
   autoStations(s);
   autoNetwork(s);
   autoBuild(s);
-  if (boundaryOf(s) && !opt.newBoundary) centerInBoundary(s); else autoBoundary(s);
+  if (boundaryOf(s) && !opt.newBoundary && !s.site.autoBoundary) centerInBoundary(s); else autoBoundary(s);
   if (s.site.levels && s.site.levels.length) applyTerrain(s);
   if (s.site.flood != null && s.site.flood !== '' && (s.site.padLevel == null || s.site.padLevel === '')) s.site.padLevel = Math.round((Number(s.site.flood) + Number(s.site.freeboard || 0)) / 50) * 50;
   autoDrain(s);
   return null;
+}
+// So sánh hai chế độ bố trí trên bản sao dự án (không đổi dự án đang mở)
+export function compareModes(s) {
+  return [1, 2].map(mode => {
+    const c = JSON.parse(JSON.stringify(s)); c.project.mode = mode;
+    const e = designAll(c); if (typeof e === 'string') return { mode, error: e };
+    const r = computeAll(c), lu = r.site ? r.site.landUse : {};
+    return { mode, aux: c.aux.length, auxArea: r.auxPonds.reduce((t, p) => t + (p.area || 0), 0), auxVol: r.auxPonds.reduce((t, p) => t + (p.volume || 0), 0), buildings: c.buildings.length, bldArea: lu.bldA || 0, land: lu.landM2 || 0,
+      capex: r.capex ? r.capex.total : 0, byGroup: r.capex ? r.capex.byGroup : {}, opex: r.finance ? r.finance.opex : 0, profit: r.finance ? r.finance.profit : 0, payback: r.finance ? r.finance.payback : null,
+      errors: r.counts.error, warns: r.counts.warn, water: r.water ? r.water.items.filter(i => i.ok === false).length : 0, state: c };
+  });
 }
 // Cân đối số ao giữa các giai đoạn: thêm ao (cùng thông số ao cuối của giai đoạn đó, nối dài hàng) đến khi đủ con giống cho giai đoạn sau
 export function balanceStages(s) {
@@ -636,7 +649,8 @@ export function computeAll(s) {
   const sc = siteChecks({ ...s, site }, out, proj);
   issues.push(...sc.issues);
   out.site = sc;
-  out.buildings = (s.buildings || []).map(b => ({ ...b, typeLabel: btype(b.type).label, area: (+b.w) * (+b.l) / 1e6 }));
+  out.lean = isLean(s, out);
+  out.buildings = (s.buildings || []).map(b => ({ ...b, typeLabel: buildingLabel(b), area: (+b.w) * (+b.l) / 1e6 }));
   for (const b of out.buildings) {
     if (!(+b.w > 0 && +b.l > 0)) issues.push({ sev: 'LỖI', where: b.name, msg: 'Kích thước công trình phải > 0.' });
     else bomRows.push(row('Công trình: ' + b.typeLabel, 'Xây dựng', `${(+b.w / 1000).toFixed(1)} × ${(+b.l / 1000).toFixed(1)} m`, 'm²', b.area, 0, b.name, 'Diện tích sàn xây dựng'));
