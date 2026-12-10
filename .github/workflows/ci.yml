@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Kiểm thử lõi tính toán + đóng gói offline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Kiểm thử (TAOAOTEST + xuất hồ sơ)
+        run: node tests/run-node.mjs
+      - name: Đóng gói bản offline một tệp
+        run: python3 tools/bundle.py
+      - name: Kiểm tra cú pháp bản offline
+        run: |
+          python3 - <<'EOF'
+          import re
+          html = open('dist/AQ-FRAM-DESIGN-offline.html', encoding='utf-8').read()
+          js = re.search(r'<script>\n(.*)\n</script>', html, re.S).group(1)
+          open('/tmp/bundle.js', 'w', encoding='utf-8').write(js)
+          EOF
+          node --check /tmp/bundle.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AQ-FRAM-DESIGN-offline
+          path: dist/AQ-FRAM-DESIGN-offline.html
+
+  pages:
+    name: Triển khai GitHub Pages
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Đóng gói bản offline
+        run: python3 tools/bundle.py
+      - name: Đẩy trang web lên nhánh gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan gh-pages-build
+          touch .nojekyll
+          git add -A
+          git commit -m "Triển khai ${GITHUB_SHA::7}"
+          git push -f origin HEAD:gh-pages
