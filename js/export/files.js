@@ -13,7 +13,7 @@ export function sheets(r, s) {
   const out = [];
   const p = typeof r.project === 'object' ? r.project : null;
   out.push({ name: 'Dự án', cols: ['Hạng mục', 'Nội dung'], rows: [
-    ['Phần mềm', `${APP.name} ${APP.version}`], ['Chế độ bố trí', `${r.lean ? 'Tối giản' : 'Đầy đủ'}${Number(s.project.mode) ? '' : ' (tự động)'}`], ['Tên dự án', s.project.name], ['Địa điểm', s.project.site], ['Chủ đầu tư', s.project.owner], ['Đơn vị thiết kế', s.project.designer], ['Ngày xuất', new Date().toLocaleDateString('vi-VN')],
+    ['Phần mềm', `${APP.name} ${APP.version}`], ['Chế độ bố trí', `${r.lean ? 'Tối giản' : 'Đầy đủ'}${Number(s.project.mode) ? '' : ' (tự động)'}`], ['Ao phụ trợ', `${(r.auxPonds || []).length} ao${Array.isArray(s.project.auxRoles) && s.project.auxRoles.length ? ' — chọn tay: ' + s.project.auxRoles.join(', ') + (s.project.auxMerge === false ? ' (không gộp thể tích)' : ' (gộp thể tích ao bỏ)') : ''}`], ['Tên dự án', s.project.name], ['Địa điểm', s.project.site], ['Chủ đầu tư', s.project.owner], ['Đơn vị thiết kế', s.project.designer], ['Ngày xuất', new Date().toLocaleDateString('vi-VN')],
     ...(p ? projectInfoLines(p).map((t, i) => [i ? '' : 'Tóm tắt', t]) : [['Lỗi dữ liệu dự án', r.project]]),
   ] });
   if (r.site) {

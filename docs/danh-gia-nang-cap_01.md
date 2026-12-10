@@ -1,6 +1,6 @@
 # AQ FRAM DESIGN — Đánh giá khả năng thiết kế farm tôm thực tế và nâng cấp 2.0
 
-Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.1.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 99 bài kiểm thử.
+Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.2.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 103 bài kiểm thử.
 
 ## 1. Câu hỏi và cách kiểm tra
 
@@ -130,7 +130,7 @@ Ngoài ra kỹ sư nên kiểm tra lại các giả thiết mặc định: đơn
 
 Cảnh báo chung của mọi mẫu: cửa xả thấp hơn triều cao, cần van một chiều / cửa phai (đúng với farm ven biển). Mẫu tôm sú thêm cảnh báo không dùng lưới chắn chim (cố ý tắt để minh họa).
 
-Kiểm thử tự động: **99/99 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
+Kiểm thử tự động: **103/103 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
 
 ## 9. Chế độ bố trí Tối giản (bản 2.1)
 
@@ -157,3 +157,26 @@ Bước **Kinh tế → So sánh Đầy đủ / Tối giản** thiết kế th�
 | Lỗi / hạng mục cân bằng nước không đạt | 0 / 0 | 0 / 0 | — |
 
 Hạn chế: ao gộp chứa – lắng – lọc trong một ao kém linh hoạt khi cần cách ly xử lý một lô nước; với farm từ 7 ao trở lên nên dùng chế độ Đầy đủ.
+
+## 10. Chọn ao phụ trợ theo yêu cầu và điều kiện thực tế (bản 2.2)
+
+Khi bấm **⚙ Thiết kế tự động** (hoặc bước Ao phụ trợ → **Chọn ao phụ trợ & thiết kế lại**), phần mềm mở hộp thoại liệt kê 9 chức năng ao, mỗi ao có mô tả chức năng, thể tích gợi ý và mức gợi ý theo điều kiện dự án:
+
+| Ao | Nên có | Tùy chọn | Không cần |
+|---|---|---|---|
+| Chứa | Nguồn biển / sông / giếng | Có ao chứa sẵn | — |
+| Lắng | Nước biển / sông (phù sa) | Có ao chứa sẵn | Giếng khoan |
+| Lọc sinh học | Thay nước ≤ 5 %/ngày hoặc tái sử dụng toàn bộ | Còn lại | — |
+| Xử lý | Luôn có (an toàn sinh học) | — | — |
+| Sẵn sàng | Farm > 6 ao | Farm ≤ 6 ao | — |
+| Lắng bùn | — | Farm > 6 ao | Farm ≤ 6 ao (dùng sân phơi bùn) |
+| Lắng thải | Luôn có | — | — |
+| Xử lý thải | Xả ra môi trường (farm > 6 ao), tái sử dụng | Farm nhỏ xả ra môi trường | — |
+| Xử lý cuối | — | Xả ra môi trường | Tái sử dụng nước |
+
+- Nút nhanh: **★ Theo điều kiện (khuyến nghị)**, **Đầy đủ 9 ao**, **Tối giản 3 ao**.
+- **Gộp thể tích** (mặc định bật): thể tích ao bị bỏ cộng vào ao còn lại cùng chuỗi (ví dụ bỏ lắng → ao chứa lớn thêm; bỏ lọc → ao xử lý; bỏ xử lý cuối → ao xử lý thải), nên dự trữ nước và thời gian lưu thải vẫn đạt. Tắt gộp thì kiểm tra cân bằng nước sẽ báo nếu thiếu.
+- Ràng buộc: phải có ít nhất 1 ao xử lý nước cấp và 1 ao nhận nước thải.
+- Lựa chọn lưu cùng dự án; thuyết minh ghi ao gộp và ao không bố trí; Excel ghi danh sách chọn; bảng so sánh ở bước Kinh tế có thêm cột **Lựa chọn hiện tại**. Đổi chế độ bố trí sẽ trả lựa chọn về mặc định của chế độ.
+
+Ví dụ dự án mẫu (nguồn nước biển, xả ra môi trường) theo khuyến nghị: 6 ao — chứa, lắng, xử lý (+ lọc), sẵn sàng, lắng thải, xử lý thải (+ xử lý cuối); bùn ra sân phơi; 0 lỗi, cân bằng nước đạt.

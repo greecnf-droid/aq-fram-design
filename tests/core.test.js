@@ -408,3 +408,31 @@ test('Gộp công trình: diện tích = tổng × hệ số, giữ loại chín
   const m = mergeLean([{ type: 'VP', area: 20 }, { type: 'LAB', area: 10 }, { type: 'NHA_O', area: 30 }, { type: 'SAN_BUN', area: 15 }]);
   const v = m.find(x => x.type === 'VP'); near(v.area, 48, 1e-9); ok(v.includes.join() === 'LAB,NHA_O' && m.some(x => x.type === 'SAN_BUN') && m.length === 2);
 });
+
+// ---- Chọn ao phụ trợ theo yêu cầu / điều kiện thực tế ----
+import { auxOptions, auxSelectionError, AUX_PRESET } from '../js/core/project.js';
+test('Gợi ý ao phụ trợ theo điều kiện: giếng khoan → không cần lắng; tái sử dụng → không cần xử lý cuối; xử lý luôn nên có', () => {
+  const s = sampleState(); s.project.source = 2; s.project.discharge = 1;
+  const o = auxOptions(s), lv = k => o.rows.find(x => x.role === k).level;
+  ok(lv('LANG') === 'no' && lv('XULYCUOI') === 'no' && lv('XULY') === 'need' && lv('LANGTHAI') === 'need', JSON.stringify(o.rows.map(x => [x.role, x.level])));
+  ok(o.recommended.includes('CHUA') && !o.recommended.includes('LANG') && o.rows.length === 9 && o.rows.every(x => x.volume > 0 && x.desc));
+});
+test('Chọn ao: bỏ lắng + lọc + lắng bùn, gộp thể tích → 6 ao, cân bằng nước vẫn đạt, 0 lỗi', () => {
+  const s = sampleState(); s.project.auxRoles = ['CHUA', 'XULY', 'SANSANG', 'LANGTHAI', 'XULYTHAI', 'XULYCUOI']; designAll(s); const r = computeAll(s);
+  ok(s.aux.length === 6 && !s.aux.some(a => ['LANG', 'LOC', 'LANGBUN'].includes(a.role)), s.aux.map(a => a.role).join());
+  ok(s.aux.find(a => a.role === 'CHUA').merged.includes('LANG') && s.aux.find(a => a.role === 'XULY').merged.includes('LOC'));
+  ok(r.counts.error === 0 && r.water.items.every(i => i.ok !== false), r.issues.filter(i => i.sev === 'LỖI').map(i => i.msg).join(' | '));
+});
+test('Chọn ao không gộp thể tích: ao còn lại giữ thể tích gốc (nhỏ hơn khi gộp)', () => {
+  const a = sampleState(); a.project.auxRoles = ['CHUA', 'XULY', 'LANGTHAI']; designAll(a);
+  const b = sampleState(); b.project.auxRoles = ['CHUA', 'XULY', 'LANGTHAI']; b.project.auxMerge = false; designAll(b);
+  const v = (s, k) => s.aux.find(x => x.role === k).suggestedVolume;
+  ok(v(b, 'CHUA') < v(a, 'CHUA') && v(b, 'LANGTHAI') < v(a, 'LANGTHAI') && !b.aux.some(x => x.merged));
+});
+test('Chọn ao: thiếu ao cấp hoặc ao thải bị từ chối; lựa chọn lưu cùng dự án; đổi chế độ trả về mặc định', () => {
+  ok(auxSelectionError(['LANGTHAI']) && auxSelectionError(['CHUA', 'LANGBUN']) && !auxSelectionError(AUX_PRESET.lean));
+  const s = sampleState(); s.project.auxRoles = ['CHUA', 'LANGTHAI']; designAll(s);
+  const o = auxOptions(JSON.parse(JSON.stringify(s))); ok(o.custom && o.rows.filter(x => x.checked).length === 2);
+  const html = reportHtml(computeAll(s), s); ok(html.includes('Không bố trí riêng') && html.includes('theo yêu cầu'));
+  const [F, L, U] = compareModes(s); ok(F.aux === 9 && L.aux === 3 && U && U.aux === 2);
+});

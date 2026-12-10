@@ -3,7 +3,7 @@ import * as C from './catalog.js';
 import { buildPond, pipeDeveloped, pipeInvert, pitVolume, radiusAt, outerRadius, pipeFactor } from './geom.js';
 import { hydroInput, recommend, evaluate, hydroReport, pumpPoint, npshAvail, pnFor, pickPump } from './hydraulics.js';
 import { PIPE_CATALOG } from './pipes.js';
-import { projectDefaults, projectData, auxData, auxDefaults, auxPlan, stageYield, levelsFor, gridCenters, sizeFor } from './farm.js';
+import { projectDefaults, projectData, auxData, auxDefaults, auxPlan, auxAdvice, AUX_DESC, SUPPLY_SET, WASTE_SET, stageYield, levelsFor, gridCenters, sizeFor } from './farm.js';
 import { suggest, schedule, tubeAir, genset, pickBlower, ringRadii, takeRings, tubesLength, lineOffsets, fanPositions, hp } from './equipment.js';
 import { velocity, checkLine, errorsOf, chainLines, lineQuantities, trench, startCheck, fittings, cablePick, cablePickCB, current, vdrop, cbFor, pickPipe, pathLength, zEnd, iMin, qFull } from './network.js';
 import { waterBalance, pondO2, airNeed, energy, supplyPump, waste, rectEarth, cultureEarth, earthSummary } from './calc.js';
@@ -14,7 +14,7 @@ import { buildingNeeds, autoBuildings, btype, isLean, buildingLabel } from './bu
 import { priceDefaults, econDefaults, productionPlan, capex, finance } from './economics.js';
 import { perimeter as polyPerimeter } from './geom.js';
 
-export const APP = { name: 'AQ FRAM DESIGN', version: '2.1.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
+export const APP = { name: 'AQ FRAM DESIGN', version: '2.2.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
 
 export function cultureDefaults(name = 'NUO01', x = 0, y = 0) {
   return {
@@ -104,7 +104,8 @@ export function applyAuxPlan(s) {
   if (typeof r.project === 'string') return r.project;
   const cult = r.culturePonds.filter(p => !p.error);
   if (!cult.length) return 'Chưa có ao nuôi hợp lệ để gợi ý ao phụ trợ.';
-  const lean = isLean(s, r), plan = auxPlan(cult, r.project, s.rules, lean);
+  const lean = isLean(s, r), roles = s.project.auxRoles;
+  const plan = auxPlan(cult, r.project, s.rules, Array.isArray(roles) && roles.length ? { roles, merge: s.project.auxMerge !== false } : lean);
   const maxY = Math.max(...cult.map(p => p.y + p.halfSize)), minX = Math.min(...cult.map(p => p.x - p.halfSize));
   const maxX = Math.max(...cult.map(p => p.x + p.halfSize));
   let x = minX, y = maxY;
@@ -399,10 +400,31 @@ export function designAll(s, opt = {}) {
   autoDrain(s);
   return null;
 }
+// Danh sách lựa chọn ao phụ trợ cho hộp thoại: chức năng, gợi ý theo điều kiện, thể tích gợi ý, đang chọn
+export const AUX_PRESET = { full: C.AUX_ORDER.slice(), lean: ['CHUA', 'XULY', 'LANGTHAI'] };
+export function auxOptions(s) {
+  const r = computeAll(s);
+  if (typeof r.project === 'string') return r.project;
+  const cult = r.culturePonds.filter(p => !p.error);
+  if (!cult.length) return 'Chưa có ao nuôi hợp lệ để gợi ý ao phụ trợ.';
+  const adv = auxAdvice(s.project, cult.length, s.rules), base = auxPlan(cult, r.project, s.rules);
+  const cur = Array.isArray(s.project.auxRoles) && s.project.auxRoles.length ? s.project.auxRoles : r.lean ? AUX_PRESET.lean : AUX_PRESET.full;
+  const recommended = C.AUX_ORDER.filter(k => adv[k].level === 'need');
+  return { rows: C.AUX_ORDER.map(k => ({ role: k, label: C.roleLabel(k), desc: AUX_DESC[k], ...adv[k], volume: base.find(b => b.role === k).volume, checked: cur.includes(k) })),
+    recommended, merge: s.project.auxMerge !== false, lean: r.lean, custom: Array.isArray(s.project.auxRoles) && s.project.auxRoles.length > 0 };
+}
+// Kiểm tra lựa chọn: phải có ít nhất 1 ao cấp và 1 ao thải
+export function auxSelectionError(roles) {
+  if (!roles.some(k => SUPPLY_SET.includes(k))) return 'Cần ít nhất 1 ao xử lý nước cấp (chứa, lắng, lọc, xử lý hoặc sẵn sàng).';
+  if (!roles.some(k => WASTE_SET.includes(k))) return 'Cần ít nhất 1 ao nhận nước thải (lắng thải, xử lý thải hoặc xử lý cuối).';
+  return null;
+}
 // So sánh hai chế độ bố trí trên bản sao dự án (không đổi dự án đang mở)
 export function compareModes(s) {
-  return [1, 2].map(mode => {
-    const c = JSON.parse(JSON.stringify(s)); c.project.mode = mode;
+  const custom = Array.isArray(s.project.auxRoles) && s.project.auxRoles.length;
+  return [1, 2, ...(custom ? [3] : [])].map(mode => {
+    const c = JSON.parse(JSON.stringify(s));
+    if (mode < 3) { c.project.mode = mode; c.project.auxRoles = null; }
     const e = designAll(c); if (typeof e === 'string') return { mode, error: e };
     const r = computeAll(c), lu = r.site ? r.site.landUse : {};
     return { mode, aux: c.aux.length, auxArea: r.auxPonds.reduce((t, p) => t + (p.area || 0), 0), auxVol: r.auxPonds.reduce((t, p) => t + (p.volume || 0), 0), buildings: c.buildings.length, bldArea: lu.bldA || 0, land: lu.landM2 || 0,

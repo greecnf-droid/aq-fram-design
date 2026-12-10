@@ -81,19 +81,26 @@ function modeCard(app) {
       ? ' — 3 ao phụ trợ (chứa + lắng + lọc; xử lý + sẵn sàng; lắng + xử lý thải), công trình gộp: nhà điều hành – ở – ăn – kiểm nghiệm, kho thức ăn – hóa chất – dụng cụ, nhà máy chung, cổng khử trùng – bảo vệ.'
       : ' — 9 ao phụ trợ theo TAOFARM, mỗi công trình riêng.'),
     h('p', { class: 'muted small' }, 'Tối giản phù hợp hộ nhỏ, farm thử nghiệm: giảm số ao, bờ bao, diện tích xây dựng và vốn đầu tư; vẫn giữ đủ thể tích dự trữ nước cấp, nước đã xử lý, thời gian lưu nước thải và các điều kiện an toàn sinh học (kho hóa chất, phòng kiểm nghiệm là phòng riêng trong nhà gộp).'),
+    Array.isArray(s.project.auxRoles) && s.project.auxRoles.length ? h('p', { class: 'small' }, `Ao phụ trợ đang chọn tay ${s.project.auxRoles.length}/9 (bấm ⚙ Tự động để chọn lại).`) : null,
     h('div', { class: 'row' }, btn('So sánh Đầy đủ / Tối giản', () => { app.compare(); app.go('econ'); })));
+}
+function auxSelNote(app) {
+  const p = app.state.project, custom = Array.isArray(p.auxRoles) && p.auxRoles.length, roles = new Set(app.state.aux.flatMap(a => a.merged || [a.role]));
+  const off = C.AUX_ORDER.filter(k => !roles.has(k));
+  return note(h('span', null, custom ? `Ao phụ trợ chọn tay: ${p.auxRoles.length}/9 chức năng${p.auxMerge === false ? ', không gộp thể tích' : ', ao bỏ được gộp thể tích'}. ` : `Ao phụ trợ theo chế độ ${app.result.lean ? 'tối giản' : 'đầy đủ'}. `,
+    off.length ? `Không bố trí: ${off.map(k => C.roleLabel(k).replace(/^Ao /, '')).join(', ')}${off.includes('LANGBUN') ? ' (bùn ra sân phơi)' : ''}.` : 'Đủ 9 chức năng.'), custom ? '' : 'ok');
 }
 function compareCard(app) {
   const c = app._cmp; if (!c) return card('So sánh Đầy đủ / Tối giản', h('p', { class: 'muted' }, 'Thiết kế thử hai chế độ trên bản sao dự án (không thay đổi dự án đang mở) và so sánh vốn đầu tư, chiếm đất, hiệu quả.'), btn('So sánh ngay', () => app.compare(), 'primary'));
-  const [F, L] = c.rows, d = (a, b) => b - a, pc = (a, b) => a ? ` (${b - a >= 0 ? '+' : ''}${fmt(100 * (b - a) / a, 1)} %)` : '';
-  const row = (label, f, n = 0, u = '') => [label, F.error ? '—' : fmt(f(F), n) + u, L.error ? '—' : fmt(f(L), n) + u, F.error || L.error ? '' : (d(f(F), f(L)) >= 0 ? '+' : '') + fmt(d(f(F), f(L)), n) + pc(f(F), f(L))];
+  const [F, L, U] = c.rows, d = (a, b) => b - a, pc = (a, b) => a ? ` (${b - a >= 0 ? '+' : ''}${fmt(100 * (b - a) / a, 1)} %)` : '';
+  const row = (label, f, n = 0, u = '') => [label, F.error ? '—' : fmt(f(F), n) + u, L.error ? '—' : fmt(f(L), n) + u, F.error || L.error ? '' : (d(f(F), f(L)) >= 0 ? '+' : '') + fmt(d(f(F), f(L)), n) + pc(f(F), f(L)), ...(U ? [U.error ? '—' : fmt(f(U), n) + u] : [])];
   const rows = [row('Số ao phụ trợ', x => x.aux), row('Mặt nước ao phụ trợ', x => x.auxArea, 0, ' m²'), row('V nước ao phụ trợ', x => x.auxVol, 0, ' m³'), row('Số công trình', x => x.buildings), row('Diện tích xây dựng', x => x.bldArea, 0, ' m²'),
     row('Diện tích khu đất', x => x.land, 0, ' m²'), row('Tổng đầu tư', x => x.capex / 1e6, 0, ' tr.đ'), row('Chi phí / vụ', x => x.opex / 1e6, 0, ' tr.đ'), row('Lãi / vụ', x => x.profit / 1e6, 0, ' tr.đ'), row('Hoàn vốn', x => x.payback || 0, 1, ' năm'),
     row('Lỗi / cảnh báo', x => x.errors), row('Hạng mục cân bằng nước không đạt', x => x.water)];
-  const groups = [...new Set([...Object.keys(F.byGroup || {}), ...Object.keys(L.byGroup || {})])];
-  return card('So sánh Đầy đủ / Tối giản', h('p', { class: 'muted small' }, `Tính lúc ${c.at} (${c.ms} ms) trên bản sao dự án.`),
-    table([{ t: 'Chỉ tiêu', k: 0 }, { t: 'Đầy đủ', k: 1 }, { t: 'Tối giản', k: 2 }, { t: 'Chênh lệch', k: 3 }], rows, { compact: true }),
-    h('details', null, h('summary', null, 'Đầu tư theo nhóm (tr.đ)'), table([{ t: 'Nhóm', k: 0 }, { t: 'Đầy đủ', k: 1, n: 0 }, { t: 'Tối giản', k: 2, n: 0 }], groups.map(g => [g, (F.byGroup[g] || 0) / 1e6, (L.byGroup[g] || 0) / 1e6]), { compact: true })),
+  const groups = [...new Set([...Object.keys(F.byGroup || {}), ...Object.keys(L.byGroup || {}), ...Object.keys((U && U.byGroup) || {})])];
+  return card('So sánh Đầy đủ / Tối giản', h('p', { class: 'muted small' }, `Tính lúc ${c.at} (${c.ms} ms) trên bản sao dự án.${U ? ' Cột cuối: ao phụ trợ đang chọn tay.' : ''}`),
+    table([{ t: 'Chỉ tiêu', k: 0 }, { t: 'Đầy đủ', k: 1 }, { t: 'Tối giản', k: 2 }, { t: 'Chênh lệch', k: 3 }, ...(U ? [{ t: 'Lựa chọn hiện tại', k: 4 }] : [])], rows, { compact: true }),
+    h('details', null, h('summary', null, 'Đầu tư theo nhóm (tr.đ)'), table([{ t: 'Nhóm', k: 0 }, { t: 'Đầy đủ', k: 1, n: 0 }, { t: 'Tối giản', k: 2, n: 0 }, ...(U ? [{ t: 'Lựa chọn', k: 3, n: 0 }] : [])], groups.map(g => [g, (F.byGroup[g] || 0) / 1e6, (L.byGroup[g] || 0) / 1e6, ...(U ? [(U.byGroup[g] || 0) / 1e6] : [])]), { compact: true })),
     h('div', { class: 'row' }, btn('Áp dụng Đầy đủ', () => app.setMode(1)), btn('Áp dụng Tối giản', () => app.setMode(2), 'primary'), btn('Tính lại', () => app.compare())));
 }
 
@@ -283,7 +290,8 @@ function aux(app) {
   const add = role => { const rl = C.AUX_ROLES.find(x => x.code === role), name = app.nextName([...s.aux, ...s.culture], rl.prefix); const maxY = Math.max(0, ...r.ponds.map(p => p.y + (p.halfSize || 0))); app.mutate(() => s.aux.push({ ...auxDefaults(role), name, x: 0, y: maxY + 40000, angle: 0 })); app.select({ type: 'aux', name }, { keepCanvas: true }); };
   const addSel = { role: 'CHUA' };
   return [
-    head('Ao phụ trợ', 'Ao chứa, lắng, lọc, xử lý, sẵn sàng, lắng bùn, lắng thải, xử lý thải, xử lý cuối (TAOFARM GD2).', btn('⚙ Gợi ý theo ao nuôi', () => app.auto('aux'), 'primary')),
+    head('Ao phụ trợ', 'Ao chứa, lắng, lọc, xử lý, sẵn sàng, lắng bùn, lắng thải, xử lý thải, xử lý cuối (TAOFARM GD2).', btn('⚙ Chọn ao phụ trợ & thiết kế lại', () => app.auto('aux'), 'primary')),
+    auxSelNote(app),
     card('Thêm ao phụ trợ', h('div', { class: 'row' }, selectInput(addSel, 'role', C.AUX_ROLES.map(x => [x.code, x.label]), (o, k, v) => { o[k] = v; }), btn('+ Thêm', () => add(addSel.role)))),
     card(`Danh sách (${s.aux.length})`, table([
       { t: 'Tên', k: 'name' }, { t: 'Chức năng', f: a => C.auxTitle(a.src) }, { t: 'Kết cấu', f: a => a.data ? a.data.constructionLabel : badge('LỖI', 'bad') },

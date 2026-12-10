@@ -1,12 +1,12 @@
 // AQ FRAM DESIGN — dự án farm (GD1) và ao phụ trợ chữ nhật (GD2), gợi ý kích thước (GD7).
-import { PROJECT_LISTS, AUX_ROLES, AUX_ORDER, CONSTRUCTIONS } from './catalog.js';
+import { PROJECT_LISTS, AUX_ROLES, AUX_ORDER, CONSTRUCTIONS, roleLabel } from './catalog.js';
 
 export function projectDefaults() {
   return {
     name: 'FARM TÔM 01', site: '', owner: '', designer: '', source: 0, salinity: 20, ground: 0, tideHigh: 1500, tideLow: -1000, area: 5,
     species: 0, stages: 1, pondType: 2, nurseryType: 0, nurseryRoof: true, discharge: 0, aeration: 0,
     d1: 25, m1: 2000, s1: 90, c1: 1000, d2: 30, m2: 400, s2: 90, c2: 200, d3: 60, m3: 150, s3: 85, c3: 40,
-    exchange: 10, cycles: 3, mode: 0,
+    exchange: 10, cycles: 3, mode: 0, auxRoles: null, auxMerge: true,
   };
 }
 const ROWS = { 0: [3], 1: [1, 3], 2: [1, 2, 3] };
@@ -158,8 +158,44 @@ export function sizeFor(volume, ratio, m, crest, bottom, water) {
   const w = 1000 * Math.ceil(hi / 1000 - 1e-9);
   return [1000 * Math.ceil(ratio * w / 1000 - 1e-9), w];
 }
+// Chức năng từng ao phụ trợ (hiển thị khi chọn ao)
+export const AUX_DESC = {
+  CHUA: 'Dự trữ nước cấp nhiều ngày, chủ động khi nguồn bị ô nhiễm, triều thấp, mất mặn',
+  LANG: 'Lắng phù sa, chất lơ lửng của nước nguồn (có vách ngăn dòng chảy)',
+  LOC: 'Lọc sinh học / nhuyễn thể, rong lọc làm sạch hữu cơ, khí độc',
+  XULY: 'Diệt khuẩn, diệt giáp xác mang mầm bệnh (chlorine…), cân bằng môi trường',
+  SANSANG: 'Chứa nước đã xử lý, sẵn sàng cấp nhanh cho ao nuôi',
+  LANGBUN: 'Lắng phân, bùn từ xi-phông đáy (có thể thay bằng sân phơi bùn)',
+  LANGTHAI: 'Lắng nước xi-phông, nước xả thu hoạch trước khi xử lý',
+  XULYTHAI: 'Xử lý sinh học nước thải (vi sinh, cá, rong)',
+  XULYCUOI: 'Hồ sinh học cuối, ổn định nước trước điểm xả',
+};
+export const SUPPLY_SET = ['CHUA', 'LANG', 'LOC', 'XULY', 'SANSANG'], WASTE_SET = ['LANGTHAI', 'XULYTHAI', 'XULYCUOI'];
+// Ao nhận thể tích khi một chức năng bị bỏ (theo thứ tự ưu tiên); lắng bùn bỏ → sân phơi bùn
+export const AUX_HOSTS = {
+  CHUA: ['LANG', 'XULY', 'SANSANG', 'LOC'], LANG: ['CHUA', 'XULY', 'SANSANG', 'LOC'], LOC: ['XULY', 'LANG', 'CHUA', 'SANSANG'],
+  XULY: ['SANSANG', 'LOC', 'LANG', 'CHUA'], SANSANG: ['XULY', 'LOC', 'LANG', 'CHUA'], LANGBUN: [],
+  LANGTHAI: ['XULYTHAI', 'XULYCUOI'], XULYTHAI: ['LANGTHAI', 'XULYCUOI'], XULYCUOI: ['XULYTHAI', 'LANGTHAI'],
+};
+// Gợi ý theo điều kiện thực tế: level need (nên có) / opt (tùy chọn) / no (không cần)
+export function auxAdvice(project, nCulture, rules) {
+  const src = Number(project.source), dis = Number(project.discharge), ex = Number(project.exchange), small = nCulture <= 6, A = {};
+  const set = (role, level, why) => { A[role] = { level, why }; };
+  set('CHUA', src === 3 ? 'opt' : 'need', src === 3 ? 'Đã có ao chứa sẵn: có thể dùng thay, chỉ cần nếu ao sẵn ở ngoài khu / không chủ động' : `Dự trữ ≥ ${rules.supplyDays} ngày nước cấp`);
+  set('LANG', src === 2 ? 'no' : src === 3 ? 'opt' : 'need', src === 2 ? 'Nước giếng khoan ít phù sa: không cần lắng' : src === 3 ? 'Ao chứa sẵn đã lắng một phần' : 'Nước biển / sông nhiều phù sa');
+  set('LOC', ex <= 5 || dis === 2 ? 'need' : 'opt', ex <= 5 || dis === 2 ? 'Ít thay nước / tái sử dụng toàn bộ: cần lọc sinh học' : 'Có thể gộp vào ao lắng / xử lý');
+  set('XULY', 'need', 'Bắt buộc về an toàn sinh học: diệt mầm bệnh trước khi cấp');
+  set('SANSANG', small ? 'opt' : 'need', small ? 'Farm nhỏ: gộp với ao xử lý' : 'Nhiều ao: cần sẵn nước đã xử lý để cấp nhanh');
+  set('LANGBUN', small ? 'no' : 'opt', small ? 'Dùng sân phơi bùn' : 'Có thể thay bằng sân phơi bùn');
+  set('LANGTHAI', 'need', 'Nhận nước xi-phông, nước xả thu hoạch');
+  set('XULYTHAI', dis === 0 && small ? 'opt' : 'need', dis === 0 && small ? 'Farm nhỏ: gộp với ao lắng thải' : dis === 0 ? 'Xả ra môi trường: phải xử lý đạt quy chuẩn' : 'Tái sử dụng: xử lý trước khi về ao chứa');
+  set('XULYCUOI', dis === 0 ? 'opt' : 'no', dis === 0 ? 'Nên có khi nguồn tiếp nhận nhạy cảm' : 'Nước tái sử dụng, không xả ra ngoài');
+  return A;
+}
 // Kế hoạch ao phụ trợ theo ao nuôi (tf7:aux-plan): [{role, length, width, volume}]
-export function auxPlan(culturePonds, project, rules, lean = false) {
+// opt: true = tối giản; { roles, merge } = chỉ các chức năng được chọn, ao bỏ gộp thể tích vào ao còn lại (merge)
+export function auxPlan(culturePonds, project, rules, opt = false) {
+  const lean = opt === true;
   const vC = culturePonds.reduce((s, p) => s + p.volume, 0), aC = culturePonds.reduce((s, p) => s + p.area, 0);
   const qOut = vC * project.exchange / 100, qIn = qOut + aC * rules.loss / 1000;
   const big = culturePonds.reduce((b, p) => (!b || p.volume > b.volume ? p : b), null);
@@ -174,6 +210,21 @@ export function auxPlan(culturePonds, project, rules, lean = false) {
       { role: 'XULY', volume: v('SANSANG'), merged: ['XULY', 'SANSANG'], note: 'Tối giản: ao xử lý + sẵn sàng cấp' },
       { role: 'LANGTHAI', volume: Math.max(v('LANGTHAI'), qOut * rules.hrt), merged: ['LANGTHAI', 'XULYTHAI', 'XULYCUOI', 'LANGBUN'], note: 'Tối giản: ao lắng + xử lý thải; bùn ra sân phơi' },
     ].map(p => { const [len, wid] = sizeFor(p.volume, 1.5, 1.5, lv.crest, lv.bottom, lv.water); return { ...p, length: len, width: wid }; });
+  }
+  if (opt && Array.isArray(opt.roles)) {
+    const keep = AUX_ORDER.filter(r => opt.roles.includes(r)), vol = {}, merged = {};
+    for (const role of AUX_ORDER) vol[role] = auxVolume(role, qIn, qOut, big ? big.volume : 0, sludge, rules);
+    for (const role of keep) merged[role] = [role];
+    if (opt.merge !== false) for (const role of AUX_ORDER.filter(r => !keep.includes(r))) {
+      const host = AUX_HOSTS[role].find(h => keep.includes(h)); if (!host) continue;
+      const pair = ['XULY', 'SANSANG'].includes(role) && ['XULY', 'SANSANG'].includes(host);
+      vol[host] = pair ? Math.max(vol[host], vol[role]) : vol[host] + vol[role];
+      merged[host].push(role);
+    }
+    return keep.map(role => {
+      const [len, wid] = sizeFor(vol[role], 1.5, 1.5, lv.crest, lv.bottom, lv.water), m = merged[role];
+      return { role, length: len, width: wid, volume: vol[role], ...(m.length > 1 ? { merged: m, note: 'Gộp: ' + m.map(c => roleLabel(c)).join(' + ') } : {}) };
+    });
   }
   return AUX_ORDER.map(role => {
     const vol = auxVolume(role, qIn, qOut, big ? big.volume : 0, sludge, rules);

@@ -1,7 +1,7 @@
 // AQ FRAM DESIGN — ứng dụng chính: trạng thái, hoàn tác, tự lưu, điều hướng các bước, liên kết khung vẽ.
 import { h, toast, download, slug, confirmBox } from './ui/dom.js';
 import * as C from './core/catalog.js';
-import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid, designAll, compareModes, autoGas, linkGaOutlets, autoBoundary, autoDrain, applyTerrain, autoBuild, balanceStages, centerInBoundary, TEMPLATES } from './core/project.js';
+import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid, designAll, compareModes, auxOptions, auxSelectionError, AUX_PRESET, autoGas, linkGaOutlets, autoBoundary, autoDrain, applyTerrain, autoBuild, balanceStages, centerInBoundary, TEMPLATES } from './core/project.js';
 import { siteDefaults } from './core/site.js';
 import { priceDefaults, econDefaults } from './core/economics.js';
 import { gaDefaults, ditchDefaults } from './core/ditch.js';
@@ -120,10 +120,50 @@ class App {
   }
   setMode(mode) {
     const label = { 0: 'Tự động', 1: 'Đầy đủ', 2: 'Tối giản' }[mode];
-    if (!confirmBox(`Chuyển sang chế độ "${label}" và thiết kế lại ao phụ trợ, trạm, tuyến, công trình? (Hoàn tác được bằng Ctrl+Z)`)) { this.render(); return; }
+    if (!confirmBox(`Chuyển sang chế độ "${label}" và thiết kế lại ao phụ trợ, trạm, tuyến, công trình? Lựa chọn ao phụ trợ tự chọn (nếu có) sẽ trở về mặc định của chế độ. (Hoàn tác được bằng Ctrl+Z)`)) { this.render(); return; }
     this._cmp = null;
-    const r = this.mutate(() => { this.state.project.mode = mode; return designAll(this.state); }, `Đã chuyển chế độ ${label} và thiết kế lại`);
+    const r = this.mutate(() => { this.state.project.mode = mode; this.state.project.auxRoles = null; return designAll(this.state); }, `Đã chuyển chế độ ${label} và thiết kế lại`);
     this.canvas.fit(); return r;
+  }
+  // Hộp thoại chọn ao phụ trợ trước khi thiết kế tự động
+  askAux(kind = 'all') {
+    const s = this.state, o = auxOptions(s);
+    if (typeof o === 'string') { if (kind === 'all') return this.mutate(() => designAll(s)); return toast(o, 'bad'); }
+    const L = C.PROJECT_LISTS, p = s.project, sel = new Set(o.rows.filter(x => x.checked).map(x => x.role));
+    const merge = h('input', { type: 'checkbox', checked: o.merge });
+    const LV = { need: ['Nên có', 'ok'], opt: ['Tùy chọn', ''], no: ['Không cần', 'warn'] };
+    const boxes = {}, msg = h('div', { class: 'aux-msg' }), go = h('button', { class: 'btn primary', type: 'button' }, kind === 'all' ? 'Thiết kế tự động' : 'Áp dụng & thiết kế lại');
+    const sync = () => {
+      for (const [k, b] of Object.entries(boxes)) b.checked = sel.has(k);
+      const e = auxSelectionError([...sel]);
+      msg.className = 'aux-msg' + (e ? ' bad' : '');
+      msg.textContent = e || `Chọn ${sel.size}/9 ao. ${merge.checked ? 'Thể tích ao bỏ được gộp vào ao còn lại (giữ đủ dự trữ, lưu thải).' : 'Không gộp thể tích: phần kiểm tra cân bằng nước có thể báo chưa đạt.'} Lắng bùn bỏ → dùng sân phơi bùn.`;
+      go.disabled = !!e;
+    };
+    merge.addEventListener('change', sync);
+    const preset = list => { sel.clear(); list.forEach(k => sel.add(k)); sync(); };
+    const rows = o.rows.map(x => {
+      const b = h('input', { type: 'checkbox' }); boxes[x.role] = b;
+      b.addEventListener('change', () => { b.checked ? sel.add(x.role) : sel.delete(x.role); sync(); });
+      return h('tr', { class: 'lv-' + x.level }, h('td', null, h('label', { class: 'aux-name' }, b, ' ', h('b', null, x.label))), h('td', { class: 'small' }, x.desc),
+        h('td', null, h('span', { class: 'badge ' + LV[x.level][1] }, LV[x.level][0]), h('div', { class: 'small muted' }, x.why)), h('td', { class: 'r' }, Math.round(x.volume).toLocaleString('vi-VN')));
+    });
+    const close = () => { back.remove(); document.removeEventListener('keydown', esc, true); };
+    const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    go.addEventListener('click', () => {
+      const roles = C.AUX_ORDER.filter(k => sel.has(k)), m = merge.checked; close();
+      const r = this.mutate(() => { s.project.auxRoles = roles; s.project.auxMerge = m; return designAll(s); }, `Đã chọn ${roles.length} ao phụ trợ và thiết kế tự động`);
+      this._cmp = null; this.canvas.fit(); return r;
+    });
+    const back = h('div', { class: 'modal-back', onclick: e => { if (e.target === back) close(); } },
+      h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Chọn ao phụ trợ' },
+        h('div', { class: 'modal-head' }, h('h2', null, 'Chọn ao phụ trợ'), h('button', { class: 'btn', type: 'button', onclick: close, title: 'Đóng (Esc)' }, '✕')),
+        h('p', { class: 'muted' }, `Điều kiện dự án: nguồn nước ${L.source[p.source] || '—'}; nước thải ${(L.discharge[p.discharge] || '—').toLowerCase()}; thay nước ${p.exchange} %/ngày; chế độ ${o.lean ? 'tối giản' : 'đầy đủ'}. Gợi ý dựa trên các điều kiện này — chọn theo yêu cầu và điều kiện thực tế.`),
+        h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => preset(o.recommended) }, '★ Theo điều kiện (khuyến nghị)'), h('button', { class: 'btn', type: 'button', onclick: () => preset(AUX_PRESET.full) }, 'Đầy đủ 9 ao'), h('button', { class: 'btn', type: 'button', onclick: () => preset(AUX_PRESET.lean) }, 'Tối giản 3 ao')),
+        h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl aux-pick' }, h('thead', null, h('tr', null, h('th', null, 'Ao'), h('th', null, 'Chức năng'), h('th', null, 'Gợi ý'), h('th', { class: 'r' }, 'V gợi ý m³'))), h('tbody', null, rows))),
+        h('label', { class: 'aux-merge' }, merge, ' Gộp thể tích ao bị bỏ vào ao còn lại cùng chuỗi (khuyến nghị)'),
+        msg, h('div', { class: 'modal-foot' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Hủy'), go)));
+    document.body.appendChild(back); document.addEventListener('keydown', esc, true); sync(); go.focus();
   }
   compare() {
     try { const t0 = Date.now(); this._cmp = { rows: compareModes(this.state), at: new Date().toLocaleTimeString('vi-VN'), ms: Date.now() - t0 }; }
@@ -180,11 +220,12 @@ class App {
   // các thao tác tự động dùng ở nhiều bước
   auto(kind) {
     const s = this.state;
-    if (kind === 'aux') return this.mutate(() => applyAuxPlan(s), 'Đã gợi ý ao phụ trợ theo ao nuôi');
+    if (kind === 'aux') return this.askAux('aux');
     if (kind === 'stations') return this.mutate(() => autoStations(s), 'Đã chọn trạm bơm / máy thổi / máy phát');
     if (kind === 'network') return this.mutate(() => autoNetwork(s), 'Đã tự nối mạng tuyến');
     if (kind === 'pipes') { let n = 0; this.mutate(() => { n = adoptSiphonPipes(s); }); return toast(n ? `Đã đổi ống siphon cho ${n} ao` : 'Tất cả ống siphon đã đạt', 'ok'); }
-    if (kind === 'all') { const r = this.mutate(() => designAll(s), 'Đã thiết kế tự động: hố ga, ống siphon, ao phụ trợ, trạm, mạng tuyến, công trình, ranh giới, rãnh mưa'); this.canvas.fit(); return r; }
+    if (kind === 'all') return this.askAux('all');
+    if (kind === 'all-now') { const r = this.mutate(() => designAll(s), 'Đã thiết kế tự động: hố ga, ống siphon, ao phụ trợ, trạm, mạng tuyến, công trình, ranh giới, rãnh mưa'); this.canvas.fit(); return r; }
     if (kind === 'regas') return this.mutate(() => { const e = autoGas(s); if (e) return e; linkGaOutlets(s); adoptSiphonPipes(s); }, 'Đã bố trí lại hố ga theo cụm ao (nhấn "Tự nối mạng" để vẽ lại tuyến)');
     if (kind === 'boundary') { const r = this.mutate(() => autoBoundary(s), 'Đã tạo ranh giới bao quanh công trình'); this.canvas.fit(); return r; }
     if (kind === 'center') return this.mutate(() => centerInBoundary(s), 'Đã căn bố cục vào giữa ranh giới');

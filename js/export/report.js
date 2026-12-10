@@ -21,6 +21,14 @@ let CH = 0, TOC = [];
 const H = (vi, en) => { CH++; TOC.push([vi, en]); return `<h2 id="c${CH}"><span>${CH}.</span> ${e(vi)} <small>/ ${e(en)}</small></h2>`; };
 const fig = (svg, cap) => `<figure>${svg}<figcaption>${e(cap)}</figcaption></figure>`;
 
+function auxNote(r, s) {
+  const have = new Set(s.aux.flatMap(a => a.merged || [a.role])), off = C.AUX_ORDER.filter(k => !have.has(k)), mg = s.aux.filter(a => a.merged && a.merged.length > 1);
+  if (!off.length && !mg.length) return '';
+  const custom = Array.isArray(s.project.auxRoles) && s.project.auxRoles.length;
+  return `<p><b>Lựa chọn ao phụ trợ${custom ? ' (theo yêu cầu, điều kiện thực tế)' : r.lean ? ' (chế độ tối giản)' : ''}:</b></p><ul>${mg.map(a => `<li>${e(a.name)}: ${e(C.auxTitle(a))} — thể tích gộp các chức năng.</li>`).join('')}
+    ${off.length ? `<li>Không bố trí riêng: ${e(off.map(k => C.roleLabel(k)).join(', '))}${off.includes('LANGBUN') ? '; bùn đưa ra sân phơi bùn' : ''}.</li>` : ''}
+    ${custom && s.project.auxMerge === false ? '<li>Không gộp thể tích ao bỏ: xem phần cân bằng nước để kiểm tra dự trữ và thời gian lưu thải.</li>' : '<li>Thể tích vẫn đảm bảo dự trữ nước cấp, nước đã xử lý và thời gian lưu nước thải (xem cân bằng nước).</li>'}</ul>`;
+}
 export function reportHtml(r, s) {
   const p = typeof r.project === 'object' ? r.project : null, today = new Date().toLocaleDateString('vi-VN');
   const cult = r.culturePonds.filter(c => !c.error), c0 = cult[0];
@@ -36,7 +44,7 @@ export function reportHtml(r, s) {
   // Mục lục (điền sau khi đánh số chương)
   const tocAt = parts.length; parts.push('');
   // 1
-  parts.push(`<section>${H('Thông tin dự án', 'Project information')}<p>Chế độ bố trí: <b>${r.lean ? 'Tối giản' : 'Đầy đủ'}</b>${Number(s.project.mode) ? '' : ' (tự động theo quy mô)'} — ${r.lean ? '3 ao phụ trợ, công trình gộp' : '9 ao phụ trợ, công trình riêng'}.</p>${p ? `<ul>${projectInfoLines(p).map(t => `<li>${e(t)}</li>`).join('')}</ul>
+  parts.push(`<section>${H('Thông tin dự án', 'Project information')}<p>Chế độ bố trí: <b>${r.lean ? 'Tối giản' : 'Đầy đủ'}</b>${Number(s.project.mode) ? '' : ' (tự động theo quy mô)'} — ${r.auxPonds.length} ao phụ trợ${Array.isArray(s.project.auxRoles) && s.project.auxRoles.length ? ' (chọn theo yêu cầu, điều kiện thực tế)' : ''}, ${r.lean ? 'công trình gộp' : 'công trình riêng'}.</p>${p ? `<ul>${projectInfoLines(p).map(t => `<li>${e(t)}</li>`).join('')}</ul>
     ${tbl(['Giai đoạn', 'Số ngày', 'Mật độ con/m²', 'Tỷ lệ sống %', 'Cỡ thu con/kg'], p.stageList.map(x => [x.label, x.days, x.density, x.survival, x.size]))}` : `<p class="bad">Dữ liệu dự án lỗi: ${e(r.project)}</p>`}</section>`);
   // 2
   const site = sitePlan(r, s, { layers: { detail: false } });
@@ -74,7 +82,7 @@ export function reportHtml(r, s) {
     ${c0 && c0.hydro ? `<h3>Thủy lực ống siphon ao ${e(c0.name)} / Siphon pipe hydraulics</h3><ul class="small">${c0.hydro.report.map(t => `<li>${e(t)}</li>`).join('')}</ul>` : ''}</section>`);
   // 4
   const a0 = r.auxPonds.find(a => !a.error);
-  parts.push(`<section>${H('Ao phụ trợ', 'Auxiliary ponds')}${r.lean ? `<p><b>Chế độ tối giản:</b> gộp 9 chức năng thành 3 ao — ao chứa + lắng (3 vách ngăn) + lọc; ao xử lý + sẵn sàng cấp; ao lắng + xử lý thải. Bùn thải ra sân phơi bùn. Thể tích vẫn đảm bảo số ngày dự trữ nước cấp, nạp đầy ao nuôi lớn nhất và thời gian lưu nước thải.</p>` : ''}
+  parts.push(`<section>${H('Ao phụ trợ', 'Auxiliary ponds')}${auxNote(r, s)}
     <p>Thể tích gợi ý: ao chứa ≥ max(ngày dự trữ × nước cấp/ngày, ao nuôi lớn nhất); ao lắng, lọc, xử lý = 1 ngày cấp; ao sẵn sàng ≥ ao nuôi lớn nhất; ao lắng thải ≥ ao nuôi lớn nhất (xả thu hoạch); tối thiểu 200 m³. Thể tích lăng trụ cụt theo Simpson.</p>
     ${tbl(['Ao', 'Chức năng', 'Kết cấu', 'Kích thước m', 'Mái', 'Z bờ', 'Z nước', 'Z đáy', 'V nước m³', 'V gợi ý', 'Đào m³', 'Đắp m³'], r.auxPonds.map(a => a.error ? [a.name, C.auxTitle(a.src), 'LỖI: ' + a.error, '', '', '', '', '', '', '', '', ''] : [a.name, C.auxTitle(a.src), a.data.constructionLabel, `${nf(a.data.length / 1000, 1)}×${nf(a.data.width / 1000, 1)}`, '1:' + a.data.slope, zm(a.data.crest), zm(a.data.water), zm(a.data.bottom), nf(a.volume, 0), nf(a.src.suggestedVolume, 0), nf(a.cut, 0), nf(a.fill, 0)]))}
     ${a0 ? fig(staticSvg(auxSection(a0, 3), 1000, 300), `Hình 4. Mặt cắt ngang ao ${a0.name} (tỷ lệ đứng ×3).`) : ''}
