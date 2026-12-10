@@ -1,6 +1,6 @@
 # AQ FRAM DESIGN — Đánh giá khả năng thiết kế farm tôm thực tế và nâng cấp 2.0
 
-Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.3.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 106 bài kiểm thử.
+Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.4.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 110 bài kiểm thử.
 
 ## 1. Câu hỏi và cách kiểm tra
 
@@ -130,7 +130,7 @@ Ngoài ra kỹ sư nên kiểm tra lại các giả thiết mặc định: đơn
 
 Cảnh báo chung của mọi mẫu: cửa xả thấp hơn triều cao, cần van một chiều / cửa phai (đúng với farm ven biển). Mẫu tôm sú thêm cảnh báo không dùng lưới chắn chim (cố ý tắt để minh họa).
 
-Kiểm thử tự động: **106/106 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
+Kiểm thử tự động: **110/110 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
 
 ## 9. Chế độ bố trí Tối giản (bản 2.1)
 
@@ -195,3 +195,18 @@ Bản offline `AQ-FRAM-DESIGN-offline-v2.1.0-AQ_07.html` được sửa trực t
 | Cảnh báo chồng lắp khi tạo lưới (ao, bờ, rãnh) theo diện tích giao thực | `core/site.js`, `app.js` |
 
 Lỗi trong AQ_07 đã sửa khi gộp: hàm `pondCopyGroup` không được xuất sang `app.js`, nên thao tác đặt ao chép trên bản vẽ báo lỗi. Thêm 3 bài kiểm thử (bo góc, lưới X/Y + nhóm sao chép, chồng lắp).
+
+## 12. Quạt nước: loại, bố trí, thông số, ký hiệu bản vẽ (bản 2.4)
+
+Ở bước **Ao nuôi → Quạt nước** (từng ao, áp dụng được cho cả nhóm sao chép hoặc bằng công cụ Gán tính năng):
+
+| Loại quạt | Nhận theo catalogue | Ký hiệu trên bản vẽ | Hệ số O₂ |
+|---|---|---|---|
+| Dàn quạt cánh (paddlewheel) | Mặc định | Trục, motor giữa, bánh cánh hai bên (số bánh chỉnh được), 2 phao thuyền, mũi tên hướng đẩy | 1,0 |
+| Dàn quạt dài nhiều cánh | "dàn dài" | Motor ở đầu phía bờ, trục dài nhiều bánh cánh, phao mỗi 3 bánh | 1,0 |
+| Tuabin / oxy cục bộ (aspirator) | "tuabin" | Phao tròn, motor, trục nghiêng, chân vịt, mũi tên dòng đẩy | 0,75 |
+| Phun mưa (fountain) | "phun" | Phao tròn, motor, tia phun tỏa 8 hướng | 0,6 |
+
+Kiểu bố trí: **tự động** (ao tròn → vòng; ao chữ nhật → góc khi ≤ 4 quạt, dọc cạnh khi nhiều hơn; tuabin → quanh hố siphon; phun mưa → rải đều), **vòng quanh ao** (đẩy tiếp tuyến tạo dòng xoáy), **các góc** (quạt góc đẩy dọc cạnh kế tiếp, quạt thêm đặt giữa cạnh dài), **dọc hai cạnh dài** (hai hàng đẩy ngược chiều tạo dòng vòng), **quanh hố siphon**, **rải đều**.
+
+Thông số: chiều dòng chảy (ngược / cùng chiều kim đồng hồ), khoảng cách tâm quạt tới mép nước, góc xoay vị trí, góc lệch hướng đẩy vào tâm (mặc định tuabin 25°), số bánh cánh. Vị trí và hướng của từng quạt được tính một lần trong lõi và dùng chung cho màn hình, bản vẽ chi tiết ao (có nhãn Q1, Q2… và dòng chú thích loại / bố trí), mặt bằng tổng thể, DXF (lớp FARM_QUAT) và thuyết minh. O₂ do quạt cấp = kW × SAE × hệ số loại quạt.

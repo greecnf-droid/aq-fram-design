@@ -8,6 +8,7 @@ khái toán đầu tư – hiệu quả kinh tế, an toàn sinh học, 7 dự �
 Bản **2.1** thêm **chế độ Tối giản** cho hộ nhỏ: 3 ao phụ trợ gộp, công trình gộp, so sánh vốn với chế độ Đầy đủ.
 Bản **2.2** thêm **chọn ao phụ trợ**: khi bấm thiết kế tự động, hộp thoại cho chọn từng ao (gợi ý Nên có / Tùy chọn / Không cần theo nguồn nước, cách xả thải, quy mô), ao bỏ được gộp thể tích vào ao còn lại.
 Bản **2.3** gộp các chỉnh sửa của bản offline AQ_07: giao diện **Tiếng Việt / English**, ao phụ trợ **bo góc R**, tạo **lưới ao** từ ao đang chọn với khoảng hở X/Y riêng, **nhóm sao chép** (sửa một ao hỏi áp dụng cho cả nhóm), công cụ **Gán tính năng** (phím I) và cảnh báo chồng lắp khi tạo lưới.
+Bản **2.4** nâng cấp **quạt nước**: 4 loại (dàn cánh, dàn dài, tuabin, phun mưa), 6 kiểu bố trí (tự động, vòng, góc, cạnh, quanh hố siphon, rải đều), chỉnh chiều dòng chảy, khoảng cách mép nước, góc xoay, góc lệch, số bánh cánh; bản vẽ và DXF vẽ đúng ký hiệu từng loại kèm hướng đẩy.
 Đánh giá khả năng, các trường hợp và giới hạn: [docs/danh-gia-nang-cap_01.md](docs/danh-gia-nang-cap_01.md).
 
 - **Dùng trực tuyến:** https://greecnf-droid.github.io/aq-fram-design/
@@ -54,7 +55,7 @@ Tạo lại bản offline: `python tools/bundle.py`.
 
 ## Kiểm thử
 
-- `tests/core.test.js`: 106 bài, chuyển từ `TAOAOTEST` với cùng giá trị chuẩn và sai số, cộng thêm các bài cho thiết kế tự động,
+- `tests/core.test.js`: 110 bài, chuyển từ `TAOAOTEST` với cùng giá trị chuẩn và sai số, cộng thêm các bài cho thiết kế tự động,
   khu đất, công trình, kinh tế, xuất hồ sơ và từng dự án mẫu (0 lỗi, đủ 19 chương, đủ 7 tờ bản vẽ).
 - GitHub Actions (`.github/workflows/ci.yml`) chạy `node tests/run-node.mjs`, đóng gói bản offline, kiểm tra cú pháp,
   rồi triển khai GitHub Pages (nhánh `gh-pages`) sau mỗi lần đẩy lên `main`.

@@ -1249,12 +1249,61 @@ Tái sử dụng: xử lý trước khi về ao chứa|Reuse: treat before retur
 Nên có khi nguồn tiếp nhận nhạy cảm|Recommended when the receiving water is sensitive
 Nước tái sử dụng, không xả ra ngoài|Water is reused, not discharged
 Ao xử lý + sẵn sàng|Treatment + ready pond
+Quạt nước|Aerators
+Loại / model quạt|Aerator type / model
+— không dùng quạt —|— no aerators —
+Dàn quạt cánh (paddlewheel)|Paddlewheel aerator
+Dàn quạt dài nhiều cánh|Long-arm paddlewheel aerator
+Quạt tuabin / oxy cục bộ (aspirator)|Aspirator / turbine aerator
+Quạt phun mưa (fountain)|Fountain (spray) aerator
+Motor giảm tốc giữa trục, bánh cánh hai bên, phao thuyền; hòa oxy và tạo dòng chảy mặt.|Gear motor in the middle of the shaft, paddle wheels on both sides, boat floats; adds oxygen and drives surface current.
+Một motor ở đầu dàn, trục dài nhiều bánh cánh trên phao; tạo dòng chảy mạnh cho ao lớn.|One motor at the end of a long shaft carrying many paddle wheels on floats; strong current for large ponds.
+Phao tròn, trục chân vịt nghiêng hút khí đẩy xuống; tạo dòng chảy đáy, gom chất thải về hố siphon.|Round float with an inclined propeller shaft that draws air and pushes it down; drives bottom current and gathers waste to the siphon pit.
+Phao tròn, cánh bơm hở phun nước lên; hòa oxy tầng mặt, hầu như không tạo dòng.|Round float with an open impeller spraying water upwards; aerates the surface layer with almost no current.
+Kiểu bố trí|Layout
+Tự động theo hình ao và loại quạt|Automatic by pond shape and aerator type
+Vòng quanh ao, đẩy tiếp tuyến (dòng xoáy)|Ring around the pond, tangential thrust (circular flow)
+Các góc ao, đẩy chéo (ao chữ nhật)|Pond corners, thrust along the sides (rectangular ponds)
+Dọc hai cạnh dài, đẩy ngược chiều (ao chữ nhật)|Along both long sides, opposite thrust (rectangular ponds)
+Vòng trong quanh hố siphon (gom thải)|Inner ring around the siphon pit (waste gathering)
+Rải đều trên mặt ao|Spread evenly over the pond
+Các góc ao, đẩy chéo (ao chữ nhật) — chỉ ao chữ nhật|Pond corners (rectangular ponds only)
+Dọc hai cạnh dài, đẩy ngược chiều (ao chữ nhật) — chỉ ao chữ nhật|Along both long sides (rectangular ponds only)
+Chiều dòng chảy|Flow direction
+Ngược chiều kim đồng hồ|Counter-clockwise
+Cùng chiều kim đồng hồ|Clockwise
+Khoảng cách tâm quạt tới mép nước|Distance from aerator centre to water edge
+Bố trí vòng / góc / cạnh: tính từ mép mặt nước vào trong|Ring / corner / side layouts: measured inwards from the water edge
+Góc xoay vị trí quạt đầu tiên|Rotation of the first aerator position
+Xoay cả vòng quạt (ao tròn, bố trí vòng / tâm / rải đều)|Rotates the whole set (circular ponds; ring / centre / spread layouts)
+Góc lệch hướng đẩy vào tâm|Thrust angle towards the centre
+Số bánh cánh trên dàn|Paddle wheels per aerator
+bánh|wheels
+Oxy đáy & sinh khối|Bottom aeration & biomass
+Sơ đồ bố trí quạt|Aerator layout diagram
+Số quạt (trống = tự tính)|Number of aerators (blank = automatic)
+Dàn quạt 1Hp - motor giảm tốc trục đứng 0.75kW|Paddlewheel 1 HP - vertical gear motor 0.75 kW
+Dàn quạt 2Hp - motor giảm tốc, cánh 520mm|Paddlewheel 2 HP - gear motor, 520 mm blade
+Dàn quạt 3Hp - motor giảm tốc, cánh 520mm|Paddlewheel 3 HP - gear motor, 520 mm blade
+Quạt tuabin 2Hp - oxy cục bộ|Aspirator 2 HP - local oxygenation
+Quạt tuabin 3Hp - oxy cục bộ|Aspirator 3 HP - local oxygenation
+YC1.5 quạt 2HP 4 bánh|YC1.5 paddlewheel 2 HP, 4 wheels
+STD-B24 quạt 2HP|STD-B24 paddlewheel 2 HP
+Dàn quạt dài 2Hp - 1 motor, 12 bánh cánh|Long-arm paddlewheel 2 HP - 1 motor, 12 wheels
+Quạt phun mưa 1Hp - phao tròn|Fountain aerator 1 HP - round float
 Gợi ý|Suggestion
 Chọn một ao phụ trợ để sửa. Bấm "Chọn ao phụ trợ & thiết kế lại" để chọn loại ao cần có và tự tính thể tích, kích thước.|Select a support pond to edit. Click "Select support ponds & redesign" to choose the pond types you need and size them automatically.`.split('\n').map(line => line.split('|')));
 
   // Câu "Không bố trí: …" của ghi chú ao phụ trợ
   const auxOff = rest => rest === 'Đủ 9 chức năng.' ? 'All 9 functions.' : rest.replace(/^Không bố trí: (.*?)( \(bùn ra sân phơi\))?\.$/, (m, list, mud) => `Not provided: ${list.split(', ').map(x => tr('Ao ' + x).replace(/ pond$/, '')).join(', ')}${mud ? ' (sludge to drying yard)' : ''}.`);
   const patterns = [
+    [/^(.+) \(([\d.,]+) kW\)$/, (m, g, kw) => (labels.has(g) ? `${labels.get(g)} (${kw} kW)` : m)],
+    [/^Hệ số oxy so với dàn cánh: ([\d.,]+)\.$/, 'Oxygen factor relative to a paddlewheel: $1.'],
+    [/^(.+) · (dàn cánh|dàn dài|tuabin|phun mưa)$/, (m, g, k) => `${tr(g)} · ${{ 'dàn cánh': 'paddlewheel', 'dàn dài': 'long-arm', 'tuabin': 'aspirator', 'phun mưa': 'fountain' }[k]}`],
+    [/^Tự tính: (\d+) quạt theo HP\/tấn sinh khối$/, 'Auto: $1 aerators by HP per tonne of biomass'],
+    [/^Trống = mặc định \((\d+)°\)\. Dương: đẩy chếch vào tâm, gom chất thải về hố siphon$/, 'Blank = default ($1°). Positive: thrust angled towards the centre, gathering waste to the siphon pit'],
+    [/^Trống = theo model \((\d+) bánh\)$/, 'Blank = per model ($1 wheels)'],
+    [/^Sơ đồ bố trí: (\d+) × (\S+) \((dàn cánh|dàn dài|tuabin|phun mưa)(?:, (\d+) bánh)?\) — (.+)\. Mũi tên: hướng đẩy nước\.$/, (m, n, model, k, w, lay) => `Layout: ${n} × ${model} (${{ 'dàn cánh': 'paddlewheel', 'dàn dài': 'long-arm', 'tuabin': 'aspirator', 'phun mưa': 'fountain' }[k]}${w ? ', ' + w + ' wheels' : ''}) — ${tr(lay.charAt(0).toUpperCase() + lay.slice(1))}. Arrows: thrust direction.`],
     [/^Điều kiện dự án: nguồn nước (.+?); nước thải: (.+?); thay nước ([\d.,]+) %\/ngày; chế độ (đầy đủ|tối giản)\. Gợi ý dựa trên các điều kiện này — chọn theo yêu cầu và điều kiện thực tế\.$/, (m, a, b, c, d) => `Project conditions: water source ${tr(a)}; wastewater: ${tr(b)}; water exchange ${c} %/day; ${d === 'đầy đủ' ? 'full' : 'compact'} layout. Suggestions are based on these conditions — choose according to your requirements and actual site conditions.`],
     [/^Chọn (\d+)\/9 ao\. Thể tích ao bỏ được gộp vào ao còn lại \(giữ đủ dự trữ, lưu thải\)\. Lắng bùn bỏ → dùng sân phơi bùn\.$/, '$1/9 ponds selected. The volume of omitted ponds is added to the remaining ponds (storage and retention are kept). Omitted sludge pond → sludge drying yard.'],
     [/^Chọn (\d+)\/9 ao\. Không gộp thể tích: phần kiểm tra cân bằng nước có thể báo chưa đạt\. Lắng bùn bỏ → dùng sân phơi bùn\.$/, '$1/9 ponds selected. Volumes are not combined: the water balance check may fail. Omitted sludge pond → sludge drying yard.'],

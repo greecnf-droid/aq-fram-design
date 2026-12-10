@@ -8,6 +8,8 @@ import { ganttSvg } from '../core/economics.js';
 import { SOILS } from '../core/site.js';
 import { btype, buildingLabel } from '../core/buildings.js';
 import { DRAWING_SHEETS } from './dxf.js';
+import { FAN_TYPES, FAN_LAYOUTS } from '../core/equipment.js';
+const fanLayoutLabel = k => ((FAN_LAYOUTS.find(x => x[0] === k) || ['', ''])[1]).replace(/ \(.*\)$/, '').replace(/,.*$/, '').toLowerCase();
 
 const e = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nf = (x, d = 2) => x == null || x === '' || !Number.isFinite(Number(x)) ? '—' : Number(x).toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -96,9 +98,9 @@ export function reportHtml(r, s) {
   // 6
   const sch = r.schedule;
   parts.push(`<section>${H('Thiết bị', 'Equipment')}
-    <p>Quạt nước theo ${C.EQUIP_RULES.quatHpPerTon} HP/tấn sinh khối; ống nano ${C.EQUIP_RULES.tubeMPerTon} m/tấn, máy thổi ${C.EQUIP_RULES.tubeMPerHp} m ống/HP; máy phát kVA = kW × ${C.EQUIP_RULES.demandFactor} / ${C.EQUIP_RULES.powerFactor}, kiểm tra khởi động trực tiếp động cơ lớn nhất.</p>
+    <p>Quạt nước theo ${C.EQUIP_RULES.quatHpPerTon} HP/tấn sinh khối; ống nano ${C.EQUIP_RULES.tubeMPerTon} m/tấn, máy thổi ${C.EQUIP_RULES.tubeMPerHp} m ống/HP; máy phát kVA = kW × ${C.EQUIP_RULES.demandFactor} / ${C.EQUIP_RULES.powerFactor}, kiểm tra khởi động trực tiếp động cơ lớn nhất. O₂ của quạt = kW × SAE × hệ số loại quạt (dàn cánh, dàn dài 1,0; tuabin 0,75; phun mưa 0,6); vị trí và hướng đẩy từng quạt thể hiện trên bản vẽ chi tiết ao nuôi.</p>
     ${tbl(['Loại', 'Model', 'Mô tả', 'SL', 'kW/cái', 'kW tổng'], sch.groups.map(g => [C.equipTypeLabel(g.kind), g.model, g.label, g.qty, nf(g.kw, 1), g.kind === 'PHAT' ? '' : nf((g.kw || 0) * g.qty, 1)]), ['Tổng', '', '', '', '', nf(sch.kwTotal, 1)])}
-    ${tbl(['Ao', 'Sinh khối kg', 'Quạt', 'HP/tấn', 'Nano m', 'Khí m³/h', 'O₂ cần kg/h', 'O₂ cấp kg/h', 'Kết luận'], cult.filter(c => c.equip).map(c => { const hp = sch.hpCheck.find(x => x.pond === c.name); return [c.name, nf(c.equip.biomass, 0), `${c.equip.fanQty} × ${c.equip.fan}`, hp ? nf(hp.hpPerTon, 2) : '', nf(c.equip.tube, 0), nf(c.equip.air, 0), c.o2 ? nf(c.o2.need) : '', c.o2 ? nf(c.o2.total) : '', c.o2 ? ok(c.o2.total >= c.o2.need) : '']; }))}
+    ${tbl(['Ao', 'Sinh khối kg', 'Quạt', 'HP/tấn', 'Nano m', 'Khí m³/h', 'O₂ cần kg/h', 'O₂ cấp kg/h', 'Kết luận'], cult.filter(c => c.equip).map(c => { const hp = sch.hpCheck.find(x => x.pond === c.name); return [c.name, nf(c.equip.biomass, 0), `${c.equip.fanQty} × ${c.equip.fan}${c.equip.fanType ? ` (${FAN_TYPES[c.equip.fanType].short}, ${fanLayoutLabel(c.equip.fanLayout)})` : ''}`, hp ? nf(hp.hpPerTon, 2) : '', nf(c.equip.tube, 0), nf(c.equip.air, 0), c.o2 ? nf(c.o2.need) : '', c.o2 ? nf(c.o2.total) : '', c.o2 ? ok(c.o2.total >= c.o2.need) : '']; }))}
     ${kvs([['Khí cần / khí cấp', `${nf(sch.air, 0)} / ${nf(sch.airSupply, 0)} m³/h — ${sch.airVerdict}`], ...r.gens.map(g => [`Máy phát ${g.name} (${g.model})`, `${g.kva} kVA; tải chạy ${nf(g.run, 1)} kW; cần ${nf(g.need, 0)} kVA khi khởi động ĐC ${g.big} kW — ${g.ok ? 'ĐẠT' : 'KHÔNG ĐẠT'}`])])}</section>`);
   // 7
   parts.push(`<section>${H('Mạng tuyến & rãnh', 'Pipe, cable & ditch networks')}

@@ -4,7 +4,7 @@ import { buildPond, pipeDeveloped, pipeInvert, pitVolume, radiusAt, outerRadius,
 import { hydroInput, recommend, evaluate, hydroReport, pumpPoint, npshAvail, pnFor, pickPump } from './hydraulics.js';
 import { PIPE_CATALOG } from './pipes.js';
 import { projectDefaults, projectData, auxData, auxDefaults, auxPlan, auxAdvice, AUX_DESC, SUPPLY_SET, WASTE_SET, stageYield, levelsFor, gridCenters, sizeFor } from './farm.js';
-import { suggest, schedule, tubeAir, genset, pickBlower, ringRadii, takeRings, tubesLength, lineOffsets, fanPositions, hp } from './equipment.js';
+import { suggest, schedule, tubeAir, genset, pickBlower, ringRadii, takeRings, tubesLength, lineOffsets, fanPositions, hp, fanType, fanWheels, fanLayout, fanLayoutFor, FAN_TYPES } from './equipment.js';
 import { velocity, checkLine, errorsOf, chainLines, lineQuantities, trench, startCheck, fittings, cablePick, cablePickCB, current, vdrop, cbFor, pickPipe, pathLength, zEnd, iMin, qFull } from './network.js';
 import { waterBalance, pondO2, airNeed, energy, supplyPump, waste, rectEarth, cultureEarth, earthSummary } from './calc.js';
 import { ditchData, ditchDefaults, gaDefaults, gaLevels, gaVolumes, gaFlow } from './ditch.js';
@@ -14,14 +14,14 @@ import { buildingNeeds, autoBuildings, btype, isLean, buildingLabel } from './bu
 import { priceDefaults, econDefaults, productionPlan, capex, finance } from './economics.js';
 import { perimeter as polyPerimeter } from './geom.js';
 
-export const APP = { name: 'AQ FRAM DESIGN', version: '2.3.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
+export const APP = { name: 'AQ FRAM DESIGN', version: '2.4.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
 
 export function cultureDefaults(name = 'NUO01', x = 0, y = 0) {
   return {
     name, role: 'NUOI', kind: 'circle', diameter: 30000, width: 30000, height: 20000, round: 1500, points: '',
     wallHeight: 2500, bank: 45, grade: 1, ground: 0, rim: 1000, water: 700, flare: 1000, drop: 500,
     pitMouth: 1200, pitBottom: 600, pitDepth: 800, pipe: 160, pipeGrade: 1, outlet: 'Ngang', pipeCenterHeight: 300, extension: 2000,
-    x, y, ga: '', fanModel: 'AM-QN-2HP', fanQty: null, oxyModel: 'AM-NANO-25', tubeLength: null, biomassKgM3: null,
+    x, y, ga: '', fanModel: 'AM-QN-2HP', fanQty: null, fanLayout: 'auto', fanDir: 'ccw', fanOffset: 3000, fanStart: 0, fanSkew: null, fanWheels: null, oxyModel: 'AM-NANO-25', tubeLength: null, biomassKgM3: null,
   };
 }
 export function hydroDefaults() { return { hours: 12, factor: 1.2, method: 0, family: 0, pn: 6, rough: 0.013, fill: 0.7, vmax: 3, head: 1.5, loss: 2, eps: 0.0015 }; }
@@ -543,8 +543,17 @@ export function computeAll(s) {
         else { const rw = tubeKind === 'TRON' ? model.water[0][0] : Math.sqrt(out.area * 1e6 / Math.PI); rings = takeRings(ringRadii(rw, 1500, 3000, model.spec.pitMouth / 2 + 1000), tube); tube = tubesLength('TRON', rw, rings); }
       }
       const air = tubeAir(oxy, tube);
-      out.equip = { fan: fan ? fan[0] : '', fanQty, fanKw: fan ? fan[4] * fanQty : 0, oxy: oxy ? oxy[0] : '', tube, rings, tubeKind, air, biomass: sg.biomass, kw: fan ? fan[4] * fanQty : 0, suggested: sg };
-      const o2 = pondO2(out, proj, rules, out.equip.fanKw, air);
+      // loại quạt + bố trí: vị trí, hướng đẩy từng quạt (dùng chung cho bản vẽ, DXF, kiểm tra)
+      const fType = fanType(fan), nz = (v, d) => v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d;
+      const wl = model.water, fg = { kind: tubeKind, water: wl, inner: model.spec.pitMouth / 2,
+        rw: tubeKind === 'TRON' ? wl[0][0] : Math.sqrt(out.area * 1e6 / Math.PI), w: Math.max(...wl.map(q => q[0])) * 2, h: Math.max(...wl.map(q => q[1])) * 2 };
+      const fOpt = { type: fType, layout: p.fanLayout || 'auto', offset: nz(p.fanOffset, 3000), dir: p.fanDir === 'cw' ? 'cw' : 'ccw', start: nz(p.fanStart, 0), skew: p.fanSkew };
+      const fans = fan ? fanLayout(fg, fanQty, fOpt) : [];
+      const wheels = fType && FAN_TYPES[fType].wheels ? Math.max(1, Math.round(nz(p.fanWheels, fanWheels(fan)))) : 0;
+      const saeK = fType ? FAN_TYPES[fType].saeK : 1;
+      out.equip = { fan: fan ? fan[0] : '', fanQty, fanKw: fan ? fan[4] * fanQty : 0, fanType: fType, fanLayout: fan ? fanLayoutFor(tubeKind, fType, fOpt.layout, fanQty) : '', fanDir: fOpt.dir, fanWheels: wheels, fanSaeK: saeK, fans,
+        oxy: oxy ? oxy[0] : '', tube, rings, tubeKind, air, biomass: sg.biomass, kw: fan ? fan[4] * fanQty : 0, suggested: sg };
+      const o2 = pondO2(out, proj, rules, out.equip.fanKw * saeK, air);
       out.o2 = o2;
       if (p.biomassKgM3 > 0) out.airNeed = airNeed(Number(p.biomassKgM3), out.volume, out.water, out.bottom, rules);
     }

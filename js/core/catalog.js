@@ -80,6 +80,8 @@ export const EQUIP_CATALOG = [
   ['AM-QTB-3HP', 'QUAT', 'AQUA MINA', 'Quạt tuabin 3Hp - oxy cục bộ', 2.2, null, 'kgO2/h', null, '', '', 'Thân tuabin + phao tròn', 'AQUA MINA catalogue tr.28'],
   ['XQQ-YC1.5', 'QUAT', 'Xiao Qing Qing', 'YC1.5 quạt 2HP 4 bánh', 1.5, 2.6, 'kgO2/h', null, '', '', 'Phủ ~3300 m2; đạt SC/T 6017-1999', 'made-in-china.com - Jinhu Xiaoqingqing YC1.5'],
   ['SAGAR-STD-B24', 'QUAT', 'Sagar Aquaculture', 'STD-B24 quạt 2HP', 1.5, 2.5, 'kgO2/h', null, '', '', 'Bánh răng côn; 1ph 220V / 3ph 415V', 'bestsuppliers.com - Sagar STD-B24'],
+  ['TK-QDD-2HP', 'QUAT', 'Tham khảo', 'Dàn quạt dài 2Hp - 1 motor, 12 bánh cánh', 1.5, null, 'kgO2/h', null, '', '~9 m', 'Motor trên phao đầu dàn; dùng cho ao lớn, ao đất', 'Thông số tham khảo - xác nhận với nhà cung cấp'],
+  ['TK-QPM-1HP', 'QUAT', 'Tham khảo', 'Quạt phun mưa 1Hp - phao tròn', 0.75, null, 'kgO2/h', null, '', 'Ø1.2 m', 'Hòa oxy tầng mặt, không tạo dòng', 'Thông số tham khảo - xác nhận với nhà cung cấp'],
   ['AM-NANO-25', 'OXY', 'AQUA MINA', 'Ống nano cao su 25/14 mm (cuộn 100 m)', 0.0, 1.8, 'm3/h/m', null, '', '25/14', 'Khí máy thổi / 1 m ống: Turbo 7.5kW 828 m3/h cho 400-500 m (~1.8); 1Hp ~ 40-50 m', 'AQUA MINA catalogue tr.24, 41'],
   ['AIROXI-BLUE25', 'OXY', 'AirOxi', 'Blue Line ống 25 mm', 0.0, 1.75, 'm3/h/m', 0.15, 'kgO2/h/m', '25/12.5', 'Thiết kế 0.5-1.0 m3/h/m (khí máy thổi 1.5-2.0); 3-8 m2 đáy/m; 20-30 m/HP', 'indohobby.com - AirOxi Blue Line'],
   ['AM-HSN101', 'OXY', 'AQUA MINA - Ventek', 'Đầu phun vi bọt HSN101', 0.0, 6.0, 'm3/h nước', 1.5, 'lít khí/ph', 'D42', 'Bọt 1.6 um; cần bơm nước cấp', 'AQUA MINA catalogue tr.44'],

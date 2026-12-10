@@ -457,3 +457,39 @@ test('Chồng lắp diện tích: hai hình vuông giao nhau → có; chỉ ch�
   const sq = (x, y) => [[x, y], [x + 10, y], [x + 10, y + 10], [x, y + 10]];
   ok(S.footprintAreaOverlap(sq(0, 0), sq(5, 5)) && !S.footprintAreaOverlap(sq(0, 0), sq(10, 0)) && !S.footprintAreaOverlap(sq(0, 0), sq(30, 0)));
 });
+
+// ---- Quạt nước: loại, bố trí, ký hiệu bản vẽ ----
+import { fanSymbol, sitePlan, pondPlan } from '../js/draw/scene.js';
+test('Loại quạt theo catalogue: dàn cánh / tuabin / phun mưa / dàn dài; số bánh: "4 bánh", 3HP → 4, 2HP → 2', () => {
+  const it = code => C.item(C.EQUIP_CATALOG, code);
+  eq(['AM-QN-2HP', 'AM-QTB-2HP', 'TK-QPM-1HP', 'TK-QDD-2HP', 'XQQ-YC1.5'].map(k => E.fanType(it(k))).join(), 'CANH,TUABIN,PHUN,DAI,CANH');
+  eq([E.fanWheels(it('XQQ-YC1.5')), E.fanWheels(it('AM-QN-3HP')), E.fanWheels(it('AM-QN-2HP')), E.fanWheels(it('AM-QTB-2HP')), E.fanWheels(it('TK-QDD-2HP'))].join(), '4,4,2,0,12');
+});
+test('Bố trí vòng ao tròn: 4 quạt trên R = Rw − 3 m, hướng đẩy tiếp tuyến; cw đảo chiều; lệch 25° vào tâm', () => {
+  const g = { kind: 'TRON', rw: 15000, inner: 600 };
+  const f = E.fanLayout(g, 4, { layout: 'vong', offset: 3000 });
+  ok(f.length === 4 && f.every(x => Math.abs(Math.hypot(...x.p) - 12000) < 1e-6 && Math.abs(x.p[0] * x.flow[0] + x.p[1] * x.flow[1]) < 1e-6));
+  ok(f.every(x => x.axis[0] * x.p[0] + x.axis[1] * x.p[1] > 0), 'trục quay ra bờ');
+  const c = E.fanLayout(g, 4, { layout: 'vong', dir: 'cw' }); ok(Math.abs(c[0].flow[0] + f[0].flow[0]) < 1e-9 && Math.abs(c[0].flow[1] + f[0].flow[1]) < 1e-9);
+  const t = E.fanLayout(g, 3, { type: 'TUABIN' }); const k = t[0], cosIn = -(k.p[0] * k.flow[0] + k.p[1] * k.flow[1]) / Math.hypot(...k.p);
+  ok(E.fanLayoutFor('TRON', 'TUABIN', 'auto', 3) === 'tam' && Math.hypot(...k.p) < 12000 && Math.abs(cosIn - Math.sin(25 * Math.PI / 180)) < 1e-6, String(cosIn));
+});
+test('Bố trí ao chữ nhật 40×20 m: 4 góc cách mép 3 m; 6 quạt → thêm 2 trên cạnh dài; dọc cạnh: 2 hàng; góc/cạnh với ao tròn → vòng', () => {
+  const g = { kind: 'CHUNHAT', w: 40000, h: 20000, rw: 16000, inner: 600 };
+  const f4 = E.fanLayout(g, 4, {}); ok(f4.every(x => Math.abs(Math.abs(x.p[0]) - 17000) < 1e-6 && Math.abs(Math.abs(x.p[1]) - 7000) < 1e-6));
+  ok(f4[0].flow[0] === -1 && f4[0].flow[1] === 0 && f4[1].flow[1] === -1, JSON.stringify(f4.map(x => x.flow)));
+  const c4 = E.fanLayout(g, 4, { dir: 'cw' }); ok(c4[0].flow[1] === -1 && c4[0].flow[0] === 0);
+  const f6 = E.fanLayout(g, 6, { layout: 'goc' }); ok(f6.length === 6 && f6.slice(4).every(x => Math.abs(x.p[0]) < 1e-6 && Math.abs(Math.abs(x.p[1]) - 7000) < 1e-6));
+  const s5 = E.fanLayout(g, 5, { layout: 'canh' }); ok(s5.filter(x => x.p[1] > 0).length === 3 && s5.every(x => Math.abs(x.flow[1]) < 1e-9 && Math.sign(x.flow[0]) === -Math.sign(x.p[1])));
+  ok(E.fanLayoutFor('TRON', 'CANH', 'goc', 4) === 'vong' && E.fanLayoutFor('CHUNHAT', 'PHUN', 'auto', 4) === 'deu');
+});
+test('Ao mẫu: quạt tính theo loại; tuabin giảm O2 cấp (×0.75); bản vẽ có đúng ký hiệu (dàn: phao + motor, tuabin: phao tròn)', () => {
+  const s = sampleState(); const r1 = computeAll(s), c1 = r1.culturePonds.find(c => c.equip && c.equip.fanQty > 0);
+  ok(c1.equip.fanType === 'CANH' && c1.equip.fans.length === c1.equip.fanQty && c1.equip.fanLayout === 'vong');
+  const src = s.culture.find(p => p.name === c1.name); src.fanModel = 'AM-QTB-2HP'; src.fanQty = c1.equip.fanQty;
+  const c2 = computeAll(s).culturePonds.find(c => c.name === c1.name);
+  near(c2.o2.sFan, c1.o2.sFan * 0.75, 1e-6); ok(c2.equip.fanType === 'TUABIN' && c2.equip.fanLayout === 'tam');
+  const paddle = fanSymbol('CANH', { p: [0, 0], flow: [0, 1], axis: [-1, 0] }, 4, 0, 0, null), turb = fanSymbol('TUABIN', { p: [0, 0], flow: [0, 1], axis: [-1, 0] }, 0, 0, 0, null);
+  ok(paddle.filter(o => o.fill === '#f39c5a').length === 4 && turb.filter(o => o.t === 'circle').length === 2);
+  const plan = pondPlan(c2, computeAll(s)); ok(plan.some(o => o.t === 'text' && /tuabin/.test(o.text)));
+});

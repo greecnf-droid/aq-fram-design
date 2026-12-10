@@ -5,7 +5,9 @@ import { projectInfoLines, auxDefaults } from '../core/farm.js';
 import { cultureDefaults } from '../core/project.js';
 import { gaDefaults, ditchDefaults } from '../core/ditch.js';
 import { PIPE_CATALOG } from '../core/pipes.js';
-import { catalogCsv, parseCatalogLine } from '../core/equipment.js';
+import { catalogCsv, parseCatalogLine, FAN_TYPES, FAN_LAYOUTS, fanType, fanWheels } from '../core/equipment.js';
+import { fanSymbol } from '../draw/scene.js';
+import { s as svgEl } from './dom.js';
 import { download } from './dom.js';
 import { SOILS, parseLevels, levelsText } from '../core/site.js';
 import { BUILDING_TYPES, btype, dims, MODES, LEAN_MERGE, buildingLabel } from '../core/buildings.js';
@@ -240,7 +242,7 @@ function culture(app) {
 }
 function pondForm(app, p, c) {
   const s = app.state, cat = app.result.catalog;
-  const fans = C.ofType(cat, 'QUAT').map(x => [x[0], `${x[3]} (${x[4]} kW)`]), oxys = C.ofType(cat, 'OXY').map(x => [x[0], x[3]]);
+  const fans = C.ofType(cat, 'QUAT').map(x => [x[0], `${x[3]} (${x[4]} kW) · ${FAN_TYPES[fanType(x)].short}`]), oxys = C.ofType(cat, 'OXY').map(x => [x[0], x[3]]);
   const pipes = [...new Set(PIPE_CATALOG.filter(q => q[1] === 'PVC-U').map(q => q[2]))].sort((a, b) => a - b);
   const copyAll = () => app.mutate(() => {
     const skip = new Set(['name', 'x', 'y', 'ga', 'copyGroup']);
@@ -262,11 +264,46 @@ function pondForm(app, p, c) {
       S(app, p, 'outlet', 'Kiểu cửa ống', [['Ngang', 'Ngang (xuyên vách hố)'], ['Cong', 'Cong (nâng từ đáy hố)']]),
       N(app, p, 'pipeCenterHeight', 'Tâm ống cách đáy hố', 'mm'), N(app, p, 'extension', 'Ống kéo dài (khi không có ga)', 'mm'),
       S(app, p, 'ga', 'Hố ga nhận', [['', '— không —'], ...s.gas.map(g => [g.name, g.name])])),
-    grp('Thiết bị trong ao', S(app, p, 'fanModel', 'Quạt nước', [['', '— không —'], ...fans]), N(app, p, 'fanQty', 'Số quạt (trống = tự tính)', 'cái', null, { nullable: true }),
+    fanGroup(app, p, c, fans),
+    grp('Oxy đáy & sinh khối',
       S(app, p, 'oxyModel', 'Oxy đáy', [['', '— không —'], ...oxys]), N(app, p, 'tubeLength', 'Ống nano (trống = tự tính)', 'm', null, { nullable: true }),
       N(app, p, 'biomassKgM3', 'Sinh khối thiết kế (9.0)', 'kg/m³', 'Nhập để tính lưu lượng khí cần theo OCR', { nullable: true })),
     c && !c.error ? pondResults(c) : null,
   ];
+}
+// Nhóm quạt nước: loại, số lượng, bố trí, thông số + sơ đồ xem trước
+function fanGroup(app, p, c, fans) {
+  const it = C.item(app.result.catalog, p.fanModel), ft = fanType(it), T = ft ? FAN_TYPES[ft] : null, e = c && !c.error ? c.equip : null;
+  const isBox = p.kind === 'box';
+  const lays = FAN_LAYOUTS.map(([k, t]) => [k, (k === 'goc' || k === 'canh') && !isBox ? t + ' — chỉ ao chữ nhật' : t]);
+  return grp('Quạt nước',
+    S(app, p, 'fanModel', 'Loại / model quạt', [['', '— không dùng quạt —'], ...fans]),
+    T ? h('div', { class: 'fan-type small' }, h('b', null, T.label), ' — ', T.desc, ` Hệ số oxy so với dàn cánh: ${fmt(T.saeK, 2)}.`) : null,
+    N(app, p, 'fanQty', 'Số quạt (trống = tự tính)', 'cái', e ? `Tự tính: ${e.suggested.fanQty} quạt theo HP/tấn sinh khối` : null, { nullable: true }),
+    T ? S(app, p, 'fanLayout', 'Kiểu bố trí', lays) : null,
+    T && ft !== 'PHUN' ? S(app, p, 'fanDir', 'Chiều dòng chảy', [['ccw', 'Ngược chiều kim đồng hồ'], ['cw', 'Cùng chiều kim đồng hồ']]) : null,
+    T ? N(app, p, 'fanOffset', 'Khoảng cách tâm quạt tới mép nước', 'mm', 'Bố trí vòng / góc / cạnh: tính từ mép mặt nước vào trong') : null,
+    T ? N(app, p, 'fanStart', 'Góc xoay vị trí quạt đầu tiên', '°', 'Xoay cả vòng quạt (ao tròn, bố trí vòng / tâm / rải đều)') : null,
+    T && ft !== 'PHUN' ? N(app, p, 'fanSkew', 'Góc lệch hướng đẩy vào tâm', '°', `Trống = mặc định (${ft === 'TUABIN' ? 25 : 0}°). Dương: đẩy chếch vào tâm, gom chất thải về hố siphon`, { nullable: true }) : null,
+    T && T.wheels ? N(app, p, 'fanWheels', 'Số bánh cánh trên dàn', 'bánh', `Trống = theo model (${fanWheels(it)} bánh)`, { nullable: true }) : null,
+    e && e.fans.length ? fanPreview(c) : null);
+}
+function fanPreview(c) {
+  const e = c.equip, items = [];
+  e.fans.forEach((f, i) => items.push(...fanSymbol(e.fanType, f, e.fanWheels, 0, 0, null, { label: 'Q' + (i + 1) })));
+  const water = c.model.water, rim = c.model.rim, all = [...rim, ...items.flatMap(o => o.pts || (o.c ? [o.c] : []))];
+  const xs = all.map(q => q[0]), ys = all.map(q => q[1]), pad = 1500;
+  const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  const P = pts => pts.map(q => `${q[0]},${-q[1]}`).join(' ');
+  const els = [svgEl('polygon', { points: P(rim), fill: '#d8eef7', stroke: '#0b5d7a', 'stroke-width': 250 }), svgEl('polygon', { points: P(water), fill: 'none', stroke: '#2a9df4', 'stroke-dasharray': '800 500', 'stroke-width': 120 }),
+    svgEl('circle', { cx: 0, cy: 0, r: c.model.spec.pitMouth / 2, fill: '#fff', stroke: '#333', 'stroke-width': 100 })];
+  for (const o of items) {
+    if (o.t === 'circle') els.push(svgEl('circle', { cx: o.c[0], cy: -o.c[1], r: o.r, fill: o.fill || 'none', stroke: '#a04000', 'stroke-width': 60 }));
+    else if (o.t === 'poly') els.push(svgEl(o.closed ? 'polygon' : 'polyline', { points: P(o.pts), fill: o.closed ? o.fill || 'none' : 'none', stroke: '#a04000', 'stroke-width': o.closed ? 50 : 90 }));
+    else if (o.t === 'text') els.push(svgEl('text', { x: o.c[0], y: -o.c[1], 'font-size': 900, 'text-anchor': 'middle', fill: '#0f2433' }, o.text));
+  }
+  return h('div', { class: 'fan-preview' }, svgEl('svg', { viewBox: `${x0} ${-y1} ${x1 - x0} ${y1 - y0}`, role: 'img', 'aria-label': 'Sơ đồ bố trí quạt' }, els),
+    h('div', { class: 'small muted' }, `Sơ đồ bố trí: ${e.fanQty} × ${e.fan} (${FAN_TYPES[e.fanType].short}${e.fanWheels ? ', ' + e.fanWheels + ' bánh' : ''}) — ${(FAN_LAYOUTS.find(x => x[0] === e.fanLayout) || ['', ''])[1].toLowerCase()}. Mũi tên: hướng đẩy nước.`));
 }
 function pondResults(c) {
   const m = c.model, q = m.quantities, h2 = c.hydro;
@@ -286,7 +323,7 @@ function pondResults(c) {
       h2.rec ? h('p', null, 'Đề nghị: ', h('b', null, `${h2.rec.pipe[1]} OD${h2.rec.pipe[2]}×${h2.rec.pipe[3]} PN${h2.rec.pipe[4]}`)) : err('Không có cỡ ống trong catalogue đạt yêu cầu.'),
       h('details', null, h('summary', null, 'Cơ sở tính toán'), h('ul', { class: 'lines small' }, (h2.report || []).map(t => h('li', null, t))))) : null,
     c.equip ? card('Thiết bị & oxy', kv([
-      ['Sinh khối cuối vụ', fmt(c.equip.biomass, 0) + ' kg'], ['Quạt', `${c.equip.fanQty} × ${c.equip.fan} (${fmt(c.equip.fanKw, 1)} kW)`], ['Ống nano', `${fmt(c.equip.tube, 0)} m, ${c.equip.rings.length} vòng/hàng`], ['Khí cấp', fmt(c.equip.air, 0) + ' m³/h'],
+      ['Sinh khối cuối vụ', fmt(c.equip.biomass, 0) + ' kg'], ['Quạt', `${c.equip.fanQty} × ${c.equip.fan} (${fmt(c.equip.fanKw, 1)} kW)${c.equip.fanType ? ' — ' + FAN_TYPES[c.equip.fanType].short : ''}`], ['Ống nano', `${fmt(c.equip.tube, 0)} m, ${c.equip.rings.length} vòng/hàng`], ['Khí cấp', fmt(c.equip.air, 0) + ' m³/h'],
       c.o2 ? ['Oxy cần / cấp', h('span', null, `${fmt(c.o2.need, 2)} / ${fmt(c.o2.total, 2)} kg O₂/h `, verdict(c.o2.total >= c.o2.need))] : null,
       c.airNeed ? ['Khí cần theo OCR (9.0)', fmt(c.airNeed.air, 0) + ' m³/h'] : null,
     ])) : null,

@@ -2,7 +2,7 @@
 // Mỗi phần tử: {layer, t:'poly'|'circle'|'text', pts, closed, c:[x,y], r, text, h, align, color, dash, fill, w, ref}
 import * as C from '../core/catalog.js';
 import { sectionProfile, floorDepth, pipeInvert, radiusAt } from '../core/geom.js';
-import { fanPositions, lineOffsets } from '../core/equipment.js';
+import { lineOffsets, FAN_TYPES, FAN_LAYOUTS } from '../core/equipment.js';
 import { levee } from '../core/farm.js';
 import { btype } from '../core/buildings.js';
 import { insetPoly, rectPts } from '../core/site.js';
@@ -27,6 +27,42 @@ const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(
 const rect = (cx, cy, w, hh, a = 0) => [[-w / 2, -hh / 2], [w / 2, -hh / 2], [w / 2, hh / 2], [-w / 2, hh / 2]].map(p => { const q = rot(p, a); return [q[0] + cx, q[1] + cy]; });
 const mid = pts => { let best = 0, k = 0; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (d > best) { best = d; k = i; } } return k ? [(pts[k][0] + pts[k - 1][0]) / 2, (pts[k][1] + pts[k - 1][1]) / 2, Math.atan2(pts[k][1] - pts[k - 1][1], pts[k][0] - pts[k - 1][0])] : [pts[0][0], pts[0][1], 0]; };
 const f2 = x => (x / 1000).toFixed(2);
+
+// ===== KÝ HIỆU QUẠT NƯỚC theo loại (mặt bằng, mm) =====
+// f = { p, flow, axis } tương đối tâm (cx, cy); type: CANH | DAI | TUABIN | PHUN; wheels: số bánh cánh
+export function fanSymbol(type, f, wheels, cx, cy, ref, opt = {}) {
+  const out = [], L = 'QUAT', v = f.flow, u = f.axis, o = [cx + f.p[0], cy + f.p[1]];
+  const at = (a, b) => [o[0] + u[0] * a + v[0] * b, o[1] + u[1] * a + v[1] * b];
+  const box = (a, b, wa, wb) => [at(a - wa / 2, b - wb / 2), at(a + wa / 2, b - wb / 2), at(a + wa / 2, b + wb / 2), at(a - wa / 2, b + wb / 2)];
+  const arrow = (a, b0, len, w = 260) => [at(a, b0), at(a, b0 + len - 2 * w), at(a - w, b0 + len - 2 * w), at(a, b0 + len), at(a + w, b0 + len - 2 * w), at(a, b0 + len - 2 * w)];
+  const P = (pts, extra = {}) => out.push({ layer: L, t: 'poly', pts, closed: true, ref, ...extra });
+  if (type === 'CANH' || type === 'DAI') {
+    const n = Math.max(1, wheels || 2), long = type === 'DAI', gap = long ? 700 : 900, D = 700, Wd = 420;
+    // vị trí bánh cánh dọc trục
+    let pos;
+    if (long) pos = Array.from({ length: n }, (_, i) => -(600 + i * gap));            // motor ở đầu ngoài (+u), dàn vào trong
+    else { pos = []; for (let i = 0; i < n; i++) { const k = Math.floor(i / 2) + 1, sd = i % 2 ? -1 : 1; pos.push(sd * (250 + Wd / 2 + (k - 1) * gap + 200)); } }
+    const a1 = Math.min(...pos) - Wd / 2 - 250, a2 = long ? 450 : Math.max(...pos) + Wd / 2 + 250;
+    out.push({ layer: L, t: 'poly', pts: [at(a1, 0), at(a2, 0)], w: 2, ref });                         // trục
+    for (const a of pos) P(box(a, 0, Wd, D), { fill: '#f39c5a' });                                       // bánh cánh
+    const floats = long ? [a1, ...pos.filter((_, i) => i % 3 === 2).map(a => a - Wd / 2 - 120), 250] : [a1 + 120, a2 - 120];
+    for (const a of floats) P(box(a, 0, 240, 1500), { fill: '#f6e3c9' });                                 // phao
+    P(box(long ? 250 : 0, 0, 560, 480), { fill: '#d35400' });                                             // motor + hộp số
+    P(arrow((a1 + a2) / 2, D / 2 + 150, 1300), { fill: '#d35400' });                                      // hướng đẩy nước
+  } else if (type === 'TUABIN') {
+    out.push({ layer: L, t: 'circle', c: o, r: 520, fill: '#f6e3c9', ref });                             // phao tròn
+    out.push({ layer: L, t: 'circle', c: o, r: 240, fill: '#d35400', ref });                             // motor
+    out.push({ layer: L, t: 'poly', pts: [at(0, 0), at(0, 1500)], w: 2, ref });                          // trục nghiêng
+    P(box(0, 1650, 520, 160), { fill: '#f39c5a' });                                                       // chân vịt
+    P(arrow(0, 1800, 1400), { fill: '#d35400' });                                                         // dòng phun xuống / đẩy
+  } else {
+    out.push({ layer: L, t: 'circle', c: o, r: 600, fill: '#f6e3c9', ref });
+    out.push({ layer: L, t: 'circle', c: o, r: 220, fill: '#d35400', ref });
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a); out.push({ layer: L, t: 'poly', pts: [[o[0] + c * 750, o[1] + s * 750], [o[0] + c * 1350, o[1] + s * 1350]], w: 1.5, ref }); }
+  }
+  if (opt.label) out.push({ layer: 'TEXT', t: 'text', c: at(0, -1300), text: opt.label, h: 600, ref });
+  return out;
+}
 
 // Offset polyline (mối nối vát) — dùng cho mép rãnh
 export function offsetLine(pts, d) {
@@ -68,8 +104,7 @@ export function sitePlan(r, s, opt = {}) {
     if (c.equip && on('equip')) {
       const kind = c.equip.tubeKind;
       if (c.equip.fanQty > 0) {
-        const geom = kind === 'TRON' ? c.rimR : kind === 'CHUNHAT' ? [c.model.shape.w, c.model.shape.h] : c.model.water;
-        try { for (const f of fanPositions(kind, geom, c.equip.fanQty, 3000)) push({ layer: 'QUAT', t: 'poly', pts: rect(c.x + f.p[0], c.y + f.p[1], 1400, 2400, Math.atan2(f.dir[1], f.dir[0])), closed: true, fill: '#f6c59f', ref }); } catch { /* bỏ qua */ }
+        for (const f of c.equip.fans || []) for (const it of fanSymbol(c.equip.fanType, f, c.equip.fanWheels, c.x, c.y, ref)) push(it);
       }
       if (on('detail')) {
         if (kind === 'TRON') for (const rr of c.equip.rings || []) push({ layer: 'NANO', t: 'circle', c: [c.x, c.y], r: rr, dash: true, ref });
@@ -170,8 +205,7 @@ export function pondPlan(c, r) {
   if (c.equip) {
     const kind = c.equip.tubeKind;
     if (c.equip.fanQty > 0) {
-      const geom = kind === 'TRON' ? c.rimR : kind === 'CHUNHAT' ? [m.shape.w, m.shape.h] : m.water;
-      try { for (const f of fanPositions(kind, geom, c.equip.fanQty, 3000)) { out.push({ layer: 'QUAT', t: 'poly', pts: rect(f.p[0], f.p[1], 1400, 2400, Math.atan2(f.dir[1], f.dir[0])), closed: true, fill: '#f6c59f', ref }); } } catch { /* */ }
+      (c.equip.fans || []).forEach((f, i) => out.push(...fanSymbol(c.equip.fanType, f, c.equip.fanWheels, 0, 0, ref, { label: 'Q' + (i + 1) })));
     }
     if (kind === 'TRON') for (const rr of c.equip.rings || []) out.push({ layer: 'NANO', t: 'circle', c: [0, 0], r: rr, dash: true, ref });
     else if (kind === 'CHUNHAT' && c.equip.tubeGeom) for (const y of c.equip.rings || []) out.push({ layer: 'NANO', t: 'poly', pts: [[-c.equip.tubeGeom[0] / 2 + 1500, y], [c.equip.tubeGeom[0] / 2 - 1500, y]], dash: true, ref });
@@ -182,6 +216,11 @@ export function pondPlan(c, r) {
   out.push({ layer: 'TEXT', t: 'text', c: [-R - 800, 600], text: 'A', h: 1400, bold: true }, { layer: 'TEXT', t: 'text', c: [R + 800, 600], text: 'A', h: 1400, bold: true });
   const yTop = Math.max(...(m.outer || m.rim).map(p => p[1]));
   out.push({ layer: 'TEXT', t: 'text', c: [0, yTop + 2500], text: `MẶT BẰNG ${c.name} — ${m.shape.kind === 'circle' ? 'ao tròn D' + (2 * m.shape.r / 1000).toFixed(1) + ' m' : m.shape.kind === 'box' ? 'ao chữ nhật ' + (m.shape.w / 1000).toFixed(1) + '×' + (m.shape.h / 1000).toFixed(1) + ' m' : 'ao đa giác'}`, h: 1300, bold: true });
+  const e = c.equip;
+  if (e && e.fanQty > 0 && e.fanType) {
+    const lay = (FAN_LAYOUTS.find(x => x[0] === e.fanLayout) || ['', ''])[1].replace(/ \(.*\)$/, '').toLowerCase();
+    out.push({ layer: 'TEXT', t: 'text', c: [0, yTop + 900], text: `Quạt: ${e.fanQty} × ${e.fan} — ${FAN_TYPES[e.fanType].short}${e.fanWheels ? ', ' + e.fanWheels + ' bánh cánh' : ''}; bố trí ${lay}${e.fanType === 'PHUN' ? '' : ', dòng chảy ' + (e.fanDir === 'cw' ? 'cùng' : 'ngược') + ' chiều kim đồng hồ'}`, h: 700 });
+  }
   return out;
 }
 
