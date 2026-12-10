@@ -1,3 +1,4 @@
+import { uiLanguage } from './lang.js';
 // Tiện ích DOM nhỏ gọn cho giao diện AQ FRAM DESIGN (không dùng thư viện ngoài).
 export function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -115,5 +116,5 @@ export function toast(msg, kind = '') {
   setTimeout(() => t.classList.add('out'), 3200);
   setTimeout(() => t.remove(), 3800);
 }
-export function confirmBox(msg) { return window.confirm(msg); }
+export function confirmBox(msg) { return window.confirm(uiLanguage.translate(msg)); }
 export const slug = t => String(t || 'du-an').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').toLowerCase();

@@ -78,8 +78,14 @@ export function stageYield(project, role) { const s = stageFor(project, role); r
 export function stageDays(project, role) { return stageFor(project, role).days; }
 
 // ---- Ao phụ trợ chữ nhật mái đều 1:m (tf2) ----
-export function frustum(lb, wb, m, h) { return h / 6 * (lb * wb + 4 * (lb + m * h) * (wb + m * h) + (lb + 2 * m * h) * (wb + 2 * m * h)); }
-export function auxGeom(len, wid, m, crest, bottom, water) {
+export function frustum(lb, wb, m, h, radiusAtBase = 0, radiusAtTop = 0) {
+  const rectangular = h / 6 * (lb * wb + 4 * (lb + m * h) * (wb + m * h) + (lb + 2 * m * h) * (wb + 2 * m * h));
+  if (radiusAtTop <= 0) return rectangular;
+  const start = Math.max(0, radiusAtBase);
+  const roundedHeight = radiusAtBase < 0 ? h * radiusAtTop / (radiusAtTop - radiusAtBase) : h;
+  return rectangular - (4 - Math.PI) * roundedHeight * (start ** 2 + start * radiusAtTop + radiusAtTop ** 2) / 3;
+}
+export function auxGeom(len, wid, m, crest, bottom, water, round = 0) {
   const depth = crest - bottom, h = water - bottom;
   if (len <= 0 || wid <= 0) return 'Chiều dài / rộng ao phải > 0.';
   if (depth <= 0) return 'Z bờ phải cao hơn Z đáy.';
@@ -87,22 +93,31 @@ export function auxGeom(len, wid, m, crest, bottom, water) {
   if (water >= crest) return 'Z mực nước phải thấp hơn Z bờ.';
   const lb = len - 2 * m * depth, wb = wid - 2 * m * depth;
   if (lb <= 0 || wb <= 0) return 'Ao quá sâu / mái quá thoải: đáy ao không còn diện tích. Giảm m hoặc tăng kích thước.';
+  if (!Number.isFinite(round) || round < 0 || round >= Math.min(len, wid) / 2) return 'Bán kính bo góc R phải từ 0 đến dưới nửa cạnh ngắn của miệng ao.';
+  const radiusAtBase = round - m * depth, radiusAtWater = round - m * (crest - water);
+  const bottomRound = Math.max(0, radiusAtBase), waterRound = Math.max(0, radiusAtWater);
+  const waterLength = lb + 2 * m * h, waterWidth = wb + 2 * m * h;
+  const corner = 4 - Math.PI;
   return {
-    bottomLength: lb, bottomWidth: wb, waterLength: lb + 2 * m * h, waterWidth: wb + 2 * m * h, depth, waterDepth: h,
-    areaCrest: len * wid / 1e6, areaBottom: lb * wb / 1e6, areaWater: (lb + 2 * m * h) * (wb + 2 * m * h) / 1e6,
-    volumeWater: frustum(lb, wb, m, h) / 1e9, volumeTotal: frustum(lb, wb, m, depth) / 1e9,
+    round, bottomRound, waterRound, bottomLength: lb, bottomWidth: wb, waterLength, waterWidth, depth, waterDepth: h,
+    areaCrest: (len * wid - corner * round ** 2) / 1e6, areaBottom: (lb * wb - corner * bottomRound ** 2) / 1e6,
+    areaWater: (waterLength * waterWidth - corner * waterRound ** 2) / 1e6,
+    volumeWater: frustum(lb, wb, m, h, radiusAtBase, radiusAtWater) / 1e9,
+    volumeTotal: frustum(lb, wb, m, depth, radiusAtBase, round) / 1e9,
   };
 }
 export function levee(len, wid, b, m2, crest, ground) {
   const toe = b + m2 * Math.max(0, crest - ground);
   return { outerLength: len + 2 * b, outerWidth: wid + 2 * b, toeLength: len + 2 * toe, toeWidth: wid + 2 * toe, toeOffset: toe };
 }
-// Vách ngăn zic-zắc: n vách vuông góc trục dài, khe 25% bề rộng nước, xen kẽ hai phía
-export function baffles(lw, ww, n) {
-  const gap = 0.25 * ww, out = [];
+// Vách ngăn zic-zắc: khe 25% bề rộng mặt nước tại vị trí từng vách
+export function baffles(lw, ww, n, round = 0) {
+  const out = [];
   for (let i = 1; i <= n; i++) {
     const x = -lw / 2 + i * lw / (n + 1);
-    out.push(i % 2 === 1 ? [[x, -ww / 2], [x, ww / 2 - gap]] : [[x, -ww / 2 + gap], [x, ww / 2]]);
+    const dx = Math.max(0, Math.abs(x) - (lw / 2 - round));
+    const halfWidth = ww / 2 - round + Math.sqrt(Math.max(0, round ** 2 - dx ** 2));
+    out.push(i % 2 === 1 ? [[x, -halfWidth], [x, halfWidth / 2]] : [[x, -halfWidth / 2], [x, halfWidth]]);
   }
   return out;
 }
@@ -116,7 +131,7 @@ export function gridCenters(base, rows, cols, stepx, stepy, rot) {
 }
 export function auxDefaults(role = 'CHUA') {
   const r = AUX_ROLES.find(x => x.code === role) || AUX_ROLES[0];
-  return { role: r.code, construction: r.construction, length: 60000, width: 40000, slope: 1.5, ground: 0, crest: 1500, water: 1000, bottom: -1500, levee: 3000, leveeSlope: 1.5, inlet: 0, outlet: 1, baffles: r.baffles, count: 1 };
+  return { role: r.code, construction: r.construction, length: 60000, width: 40000, round: 0, slope: 1.5, ground: 0, crest: 1500, water: 1000, bottom: -1500, levee: 3000, leveeSlope: 1.5, inlet: 0, outlet: 1, baffles: r.baffles, count: 1 };
 }
 // Kiểm tra + tính ao phụ trợ (tf2:data)
 export function auxData(v) {
@@ -128,12 +143,16 @@ export function auxData(v) {
   if (!(m >= 0 && m <= 10)) return 'Mái trong 1:m: ngoài khoảng 0 .. 10.';
   if (!Number.isInteger(Number(v.baffles))) return 'Số vách ngăn phải là số nguyên.';
   if (Number(v.inlet) === Number(v.outlet)) return 'Cửa vào và cửa ra phải ở hai cạnh khác nhau.';
-  const g = auxGeom(v.length, v.width, m, v.crest, v.bottom, v.water);
+  const g = auxGeom(v.length, v.width, m, v.crest, v.bottom, v.water, Number(v.round ?? 0));
   if (typeof g === 'string') return g;
   const lv = levee(v.length, v.width, v.levee, v.leveeSlope, v.crest, v.ground);
+  const baffleLines = baffles(g.waterLength, g.waterWidth, v.baffles, g.waterRound);
+  const baffleLength = baffleLines.reduce((total, [start, end]) => total + end[1] - start[1], 0);
   return {
     ...v, slope: m, roleLabel: r.label, prefix: r.prefix, color: r.color, constructionLabel: CONSTRUCTIONS[v.construction],
-    flowPath: (g.waterLength + v.baffles * 0.75 * g.waterWidth) / 1000, ...g, ...lv,
+    flowPath: (g.waterLength + baffleLength) / 1000, baffleLines, ...g, ...lv,
+    outerRound: g.round > 0 ? g.round + v.levee : 0,
+    toeRound: g.round > 0 ? g.round + lv.toeOffset : 0,
   };
 }
 // Gợi ý thể tích ao phụ trợ (tf7:aux-volume)

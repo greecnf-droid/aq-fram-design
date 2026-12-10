@@ -436,3 +436,24 @@ test('Chọn ao: thiếu ao cấp hoặc ao thải bị từ chối; lựa chọ
   const html = reportHtml(computeAll(s), s); ok(html.includes('Không bố trí riêng') && html.includes('theo yêu cầu'));
   const [F, L, U] = compareModes(s); ok(F.aux === 9 && L.aux === 3 && U && U.aux === 2);
 });
+
+// ---- Gộp từ bản AQ_07: ao phụ trợ bo góc, lưới ao X/Y, nhóm sao chép, chồng lắp ----
+import { addCultureGrid, pondCopyGroup } from '../js/core/project.js';
+test('Ao phụ trợ bo góc R5 m: diện tích miệng giảm (4−π)R², V nhỏ hơn góc vuông; R quá lớn bị từ chối', () => {
+  const v = F.auxDefaults('CHUA'), sq = F.auxData({ ...v, round: 0 }), rd = F.auxData({ ...v, round: 5000 });
+  near(sq.areaCrest - rd.areaCrest, (4 - Math.PI) * 25, 0.001);
+  ok(rd.volumeWater < sq.volumeWater && rd.volumeWater > 0.97 * sq.volumeWater && rd.outerRound === 5000 + v.levee);
+  ok(typeof F.auxData({ ...v, round: 20000 }) === 'string');
+});
+test('Lưới ao: ao gốc là ô đầu, khoảng hở X/Y riêng, tên không trùng, cùng nhóm sao chép', () => {
+  const s = newState(); const src = { ...cultureDefaults(), name: 'N01', x: 0, y: 0 }; s.culture = [src];
+  addCultureGrid(s, src, 2, 2, 6000, [0, 0], 10000, true);
+  ok(s.culture.length === 4 && new Set(s.culture.map(p => p.name)).size === 4 && s.culture.every(p => p.copyGroup === src.copyGroup && p.copyGroup >= 1));
+  const xs = [...new Set(s.culture.map(p => p.x))].sort((a, b) => a - b), ys = [...new Set(s.culture.map(p => p.y))].sort((a, b) => a - b);
+  ok(ys[1] - ys[0] - (xs[1] - xs[0]) === 4000, `${xs} | ${ys}`);
+  ok(pondCopyGroup(s, { ...src, copyGroup: undefined }) !== src.copyGroup);
+});
+test('Chồng lắp diện tích: hai hình vuông giao nhau → có; chỉ chạm cạnh → không', () => {
+  const sq = (x, y) => [[x, y], [x + 10, y], [x + 10, y + 10], [x, y + 10]];
+  ok(S.footprintAreaOverlap(sq(0, 0), sq(5, 5)) && !S.footprintAreaOverlap(sq(0, 0), sq(10, 0)) && !S.footprintAreaOverlap(sq(0, 0), sq(30, 0)));
+});

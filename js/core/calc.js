@@ -71,12 +71,17 @@ export function waste(ponds, project, rules) {
   return { prod, feed, dry, wet, nitrogen, vBun, cyclesStored: wet > 0 ? vBun / wet : null, ok: vBun > 0 ? vBun >= wet : null };
 }
 // 6. Đào đắp ao chữ nhật (tf5:rect-earth) → [đào, đắp] m3
-export function rectEarth(len, wid, m, crest, bottom, ground, b, m2) {
+export function rectEarth(len, wid, m, crest, bottom, ground, b, m2, round = 0) {
   const depth = crest - bottom, lb = len - 2 * m * depth, wb = wid - 2 * m * depth;
   const g = Math.max(bottom, Math.min(ground, crest));
-  const vRim = frustum(lb, wb, m, depth), vGround = frustum(lb, wb, m, g - bottom);
-  const cut = vGround + (ground > crest ? len * wid * (ground - crest) : 0), h = crest - ground;
-  const fill = h > 0 ? frustum(len + 2 * b, wid + 2 * b, m2, h) - (vRim - vGround) : 0;
+  const radiusAtBase = round - m * depth, radiusAtGround = round - m * (crest - g);
+  const vRim = frustum(lb, wb, m, depth, radiusAtBase, round);
+  const vGround = frustum(lb, wb, m, g - bottom, radiusAtBase, radiusAtGround);
+  const crestArea = len * wid - (4 - Math.PI) * round ** 2;
+  const cut = vGround + (ground > crest ? crestArea * (ground - crest) : 0), h = crest - ground;
+  const outerRound = round > 0 ? round + b : 0;
+  const toeRound = round > 0 ? outerRound + m2 * h : 0;
+  const fill = h > 0 ? frustum(len + 2 * b, wid + 2 * b, m2, h, outerRound, toeRound) - (vRim - vGround) : 0;
   return [cut / 1e9, Math.max(0, fill) / 1e9];
 }
 // Khối bờ (mặt trên a-top, chu vi per-top) mở rộng mái 1:m2 xuống độ sâu h — Simpson

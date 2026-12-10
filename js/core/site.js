@@ -39,9 +39,47 @@ export function polysOverlap(A, B) {
   for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (segsCross(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true;
   return false;
 }
-export const rectPts = (cx, cy, w, l, angDeg = 0) => {
+export function footprintAreaOverlap(A, B) {
+  const epsilon = 1e-6;
+  const ax = A.map(p => p[0]), ay = A.map(p => p[1]);
+  const bx = B.map(p => p[0]), by = B.map(p => p[1]);
+  const low = Math.max(Math.min(...ay), Math.min(...by));
+  const high = Math.min(Math.max(...ay), Math.max(...by));
+  if (high - low <= epsilon || Math.min(Math.max(...ax), Math.max(...bx)) - Math.max(Math.min(...ax), Math.min(...bx)) <= epsilon) return false;
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) {
+    if (segsCross(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true;
+  }
+  // Giữa hai cao độ đỉnh liên tiếp, thứ tự các cạnh không đổi nếu chúng không cắt nhau.
+  const levels = [low, ...ay.filter(y => y > low && y < high), ...by.filter(y => y > low && y < high), high].sort((a, b) => a - b);
+  const crossings = (poly, y) => {
+    const xs = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]));
+    }
+    return xs.sort((a, b) => a - b);
+  };
+  for (let k = 1; k < levels.length; k++) {
+    if (levels[k] - levels[k - 1] <= epsilon) continue;
+    const y = (levels[k - 1] + levels[k]) / 2;
+    const a = crossings(A, y), b = crossings(B, y);
+    for (let i = 0; i + 1 < a.length; i += 2) for (let j = 0; j + 1 < b.length; j += 2) {
+      if (Math.min(a[i + 1], b[j + 1]) - Math.max(a[i], b[j]) > epsilon) return true;
+    }
+  }
+  return false;
+}
+export const rectPts = (cx, cy, w, l, angDeg = 0, round = 0) => {
   const a = angDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-  return [[-w / 2, -l / 2], [w / 2, -l / 2], [w / 2, l / 2], [-w / 2, l / 2]].map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
+  const corners = [[-w / 2, -l / 2], [w / 2, -l / 2], [w / 2, l / 2], [-w / 2, l / 2]];
+  const points = round > 0 ? corners.flatMap(([x, y], corner) => {
+    const arcX = x - Math.sign(x) * round, arcY = y - Math.sign(y) * round;
+    return Array.from({ length: 13 }, (_, step) => {
+      const angle = (corner + 2 + step / 12) * Math.PI / 2;
+      return [arcX + round * Math.cos(angle), arcY + round * Math.sin(angle)];
+    });
+  }) : corners;
+  return points.map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
 };
 const circlePts = (cx, cy, r, n = 24) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)]);
 // Đa giác lùi vào trong d (dương = vào trong với đa giác ngược chiều kim đồng hồ)
@@ -70,10 +108,16 @@ export function parseLevels(text) {
 export const levelsText = levels => (levels || []).map(p => p.join(' ')).join('\n');
 
 // Dấu chân công trình trên mặt bằng (đa giác) dùng cho kiểm tra ranh giới / chồng lấn / san nền
-export function footprints(r, s) {
+export function footprints(r, s, fullPondOutlines = false) {
   const out = [];
-  for (const c of r.culturePonds) if (!c.error) out.push({ name: c.name, kind: 'pond', pts: (c.model.outer || c.model.rim).filter((_, i, a) => a.length <= 48 || i % Math.ceil(a.length / 48) === 0).map(q => [q[0] + c.x, q[1] + c.y]), z: c.crest });
-  for (const a of r.auxPonds) if (!a.error) out.push({ name: a.name, kind: 'pond', pts: rectPts(a.x, a.y, a.data.length + 2 * a.data.levee, a.data.width + 2 * a.data.levee, a.angle), z: a.crest });
+  for (const c of r.culturePonds) if (!c.error) {
+    const outline = c.model.outer || c.model.rim;
+    const points = fullPondOutlines ? outline : outline.filter((_, i, a) => a.length <= 48 || i % Math.ceil(a.length / 48) === 0);
+    const footprint = { name: c.name, kind: 'pond', pts: points.map(q => [q[0] + c.x, q[1] + c.y]), z: c.crest };
+    if (fullPondOutlines) footprint.src = c.src;
+    out.push(footprint);
+  }
+  for (const a of r.auxPonds) if (!a.error) out.push({ name: a.name, kind: 'pond', pts: rectPts(a.x, a.y, a.data.outerLength, a.data.outerWidth, a.angle, a.data.outerRound), areaM2: (a.data.outerLength * a.data.outerWidth - (4 - Math.PI) * a.data.outerRound ** 2) / 1e6, z: a.crest });
   for (const g of s.gas) { const half = (g.kind === 'Round' ? +g.diameter : Math.max(+g.length, +g.width)) / 2 + (+g.wall || 0); out.push({ name: g.name, kind: 'ga', pts: circlePts(g.x, g.y, half, 12) }); }
   for (const e of s.equipment) out.push({ name: e.name, kind: 'eq', pts: rectPts(e.x, e.y, 5000, 4000) });
   for (const b of s.buildings || []) out.push({ name: b.name, kind: 'bld', pts: rectPts(b.x, b.y, +b.w, +b.l, +b.angle || 0) });
@@ -130,7 +174,7 @@ export function siteChecks(s, r, proj) {
   const landM2 = poly ? Math.abs(polyArea(poly)) / 1e6 : (Number(s.project.area) || 0) * 1e4;
   const cultW = r.culturePonds.reduce((t, p) => t + (p.area || 0), 0), auxW = r.auxPonds.reduce((t, p) => t + (p.area || 0), 0);
   const bldA = (s.buildings || []).reduce((t, b) => t + (+b.w) * (+b.l) / 1e6, 0);
-  const pondFoot = fps.filter(f => f.kind === 'pond').reduce((t, f) => t + Math.abs(polyArea(f.pts)) / 1e6, 0);
+  const pondFoot = fps.filter(f => f.kind === 'pond').reduce((t, f) => t + (f.areaM2 ?? Math.abs(polyArea(f.pts)) / 1e6), 0);
   const landUse = { landM2, boundary: !!poly, perimeter: poly ? perimeter(poly) / 1000 : 4 * Math.sqrt(landM2), cultW, auxW, bldA, pondFoot, free: landM2 - pondFoot - bldA };
   if (poly && Number(s.project.area) > 0 && Math.abs(landM2 / 1e4 - s.project.area) / s.project.area > 0.1)
     add('CẢNH BÁO', 'Khu đất', `Diện tích theo ranh giới ${(landM2 / 1e4).toFixed(2)} ha khác diện tích nhập ${s.project.area} ha (> 10 %).`);

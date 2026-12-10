@@ -1,6 +1,6 @@
 # AQ FRAM DESIGN — Đánh giá khả năng thiết kế farm tôm thực tế và nâng cấp 2.0
 
-Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.2.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 103 bài kiểm thử.
+Ngày lập: 09/12/2026 · Phiên bản phần mềm: 2.3.0 · Phạm vi: toàn bộ mã nguồn `js/`, 7 dự án mẫu và 106 bài kiểm thử.
 
 ## 1. Câu hỏi và cách kiểm tra
 
@@ -130,7 +130,7 @@ Ngoài ra kỹ sư nên kiểm tra lại các giả thiết mặc định: đơn
 
 Cảnh báo chung của mọi mẫu: cửa xả thấp hơn triều cao, cần van một chiều / cửa phai (đúng với farm ven biển). Mẫu tôm sú thêm cảnh báo không dùng lưới chắn chim (cố ý tắt để minh họa).
 
-Kiểm thử tự động: **103/103 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
+Kiểm thử tự động: **106/106 bài đạt** (`tests/index.html`), gồm 1 bài cho mỗi dự án mẫu: 0 lỗi, thuyết minh đủ 19 chương, DXF đủ tờ KT-07, Excel ≥ 15 sheet.
 
 ## 9. Chế độ bố trí Tối giản (bản 2.1)
 
@@ -180,3 +180,18 @@ Khi bấm **⚙ Thiết kế tự động** (hoặc bước Ao phụ trợ → *
 - Lựa chọn lưu cùng dự án; thuyết minh ghi ao gộp và ao không bố trí; Excel ghi danh sách chọn; bảng so sánh ở bước Kinh tế có thêm cột **Lựa chọn hiện tại**. Đổi chế độ bố trí sẽ trả lựa chọn về mặc định của chế độ.
 
 Ví dụ dự án mẫu (nguồn nước biển, xả ra môi trường) theo khuyến nghị: 6 ao — chứa, lắng, xử lý (+ lọc), sẵn sàng, lắng thải, xử lý thải (+ xử lý cuối); bùn ra sân phơi; 0 lỗi, cân bằng nước đạt.
+
+## 11. Gộp chỉnh sửa từ bản offline AQ_07 (bản 2.3)
+
+Bản offline `AQ-FRAM-DESIGN-offline-v2.1.0-AQ_07.html` được sửa trực tiếp trên tệp đóng gói từ bản 2.1.0. Các chỉnh sửa đã được tách theo mô-đun và đưa vào mã nguồn:
+
+| Tính năng | Mô-đun |
+|---|---|
+| Giao diện Tiếng Việt / English (≈ 1.250 cụm từ + mẫu câu, dịch cả hộp thoại xác nhận) — bổ sung bản dịch cho chữ mới của bản 2.2 | `js/ui/lang.js` (mới), `ui/dom.js`, `app.js` |
+| Ao phụ trợ bo góc R: diện tích, thể tích (trừ phần góc (4−π)R² theo chiều cao), đào đắp, bạt / bê tông, vách ngăn, bản vẽ, chọn trên bản vẽ | `core/farm.js`, `core/calc.js`, `core/project.js`, `draw/scene.js`, `ui/canvas.js`, `ui/views.js` |
+| Lưới ao: ao đang chọn là ô đầu và gốc lưới, khoảng hở giữa bờ theo X / Y riêng, tên không trùng | `core/project.js`, `ui/views.js`, `app.js` |
+| Nhóm sao chép: sửa một ao hỏi áp dụng cho các ao cùng nhóm | `core/project.js`, `app.js` |
+| Công cụ Gán tính năng (phím I): chép thông số từ ao nguồn sang các ao được bấm | `ui/canvas.js`, `app.js` |
+| Cảnh báo chồng lắp khi tạo lưới (ao, bờ, rãnh) theo diện tích giao thực | `core/site.js`, `app.js` |
+
+Lỗi trong AQ_07 đã sửa khi gộp: hàm `pondCopyGroup` không được xuất sang `app.js`, nên thao tác đặt ao chép trên bản vẽ báo lỗi. Thêm 3 bài kiểm thử (bo góc, lưới X/Y + nhóm sao chép, chồng lắp).

@@ -1,8 +1,10 @@
 // AQ FRAM DESIGN — ứng dụng chính: trạng thái, hoàn tác, tự lưu, điều hướng các bước, liên kết khung vẽ.
 import { h, toast, download, slug, confirmBox } from './ui/dom.js';
+import { uiLanguage } from './ui/lang.js';
 import * as C from './core/catalog.js';
-import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid, designAll, compareModes, auxOptions, auxSelectionError, AUX_PRESET, autoGas, linkGaOutlets, autoBoundary, autoDrain, applyTerrain, autoBuild, balanceStages, centerInBoundary, TEMPLATES } from './core/project.js';
-import { siteDefaults } from './core/site.js';
+import { APP, newState, sampleState, computeAll, cultureDefaults, applyAuxPlan, autoStations, autoNetwork, adoptSiphonPipes, addCultureGrid, designAll, compareModes, pondCopyGroup, auxOptions, auxSelectionError, AUX_PRESET, autoGas, linkGaOutlets, autoBoundary, autoDrain, applyTerrain, autoBuild, balanceStages, centerInBoundary, TEMPLATES } from './core/project.js';
+import { siteDefaults, footprints, footprintAreaOverlap } from './core/site.js';
+import { offsetLine } from './draw/scene.js';
 import { priceDefaults, econDefaults } from './core/economics.js';
 import { gaDefaults, ditchDefaults } from './core/ditch.js';
 import { Canvas } from './ui/canvas.js';
@@ -13,6 +15,7 @@ import { openReport, reportHtml } from './export/report.js';
 import { bomCsv } from './export/files.js';
 
 const KEY = 'aqfram.state.v1';
+const POND_PROPERTIES = new Set(Object.keys(cultureDefaults()).filter(key => !['name', 'x', 'y', 'ga'].includes(key)));
 
 class App {
   constructor() {
@@ -38,6 +41,7 @@ class App {
       site: { ...siteDefaults(), ...(s.site || {}) }, prices: { ...priceDefaults(), ...(s.prices || {}) }, econ: { ...econDefaults(), ...(s.econ || {}) } };
     for (const k of ['culture', 'aux', 'gas', 'equipment', 'lines', 'ditches', 'catalogExtra', 'buildings']) if (!Array.isArray(out[k])) out[k] = [];
     out.culture = out.culture.map(p => ({ ...cultureDefaults(p.name), ...p }));
+    out.aux = out.aux.map(p => ({ ...p, round: p.round ?? 0 }));
     return out;
   }
   persist() { try { localStorage.setItem(KEY, JSON.stringify(this.state)); this.saved.textContent = 'Đã tự lưu ' + new Date().toLocaleTimeString('vi-VN'); } catch { this.saved.textContent = 'Không tự lưu được (bộ nhớ trình duyệt đầy)'; } }
@@ -46,9 +50,15 @@ class App {
   snapshot() { this.undoStack.push(JSON.stringify(this.state)); if (this.undoStack.length > 80) this.undoStack.shift(); this.redoStack = []; }
   commit = (obj, key, value) => {
     if (obj[key] === value) return;
+    const ponds = this.state.culture;
+    const peers = obj.copyGroup && POND_PROPERTIES.has(key) && ponds.includes(obj)
+      ? ponds.filter(p => p !== obj && p.copyGroup === obj.copyGroup && p[key] !== value)
+      : [];
+    const updatePeers = peers.length > 0 && confirmBox('Áp dụng thay đổi vừa sửa cho các ao còn lại trong nhóm sao chép hoặc lưới?');
     this.snapshot();
     const oldName = key === 'name' ? obj.name : null;
     obj[key] = value;
+    if (updatePeers) for (const pond of peers) pond[key] = value;
     if (oldName && oldName !== value) this.rename(oldName, value);
     this.refresh();
   };
@@ -80,6 +90,19 @@ class App {
     return list ? list.find(o => o.name === ref.name) : null;
   }
   select(ref, opt = {}) {
+    if (this.canvas.tool === 'assign') {
+      const source = this.pondPropertySource;
+      if (!this.state.culture.includes(source)) this.canvas.setTool('select');
+      else if (ref?.type === 'culture') {
+        const target = this.objectOf(ref);
+        if (target && target !== source) {
+          this.mutate(() => {
+            for (const key of POND_PROPERTIES) target[key] = source[key];
+          }, 'Đã gán thông số cho ao đích');
+        }
+        return;
+      }
+    }
     this.sel = ref;
     const stepOf = { culture: 'culture', aux: 'aux', ga: 'ga', eq: 'equipment', line: 'network', ditch: 'network', bld: 'build', site: 'site' };
     if (ref && stepOf[ref.type] && !['calc', 'bom', 'report', 'econ'].includes(this.step)) this.step = stepOf[ref.type];
@@ -103,7 +126,12 @@ class App {
   addPondAt(p) {
     const s = this.state, tpl = (this.sel && this.sel.type === 'culture' && this.objectOf(this.sel)) || s.culture[0] || cultureDefaults();
     const name = this.nextName([...s.culture, ...s.aux], C.rolePrefix(tpl.role || 'NUOI'));
-    this.mutate(() => { s.culture.push({ ...cultureDefaults(), ...JSON.parse(JSON.stringify(tpl)), name, x: p[0], y: p[1], ga: tpl.ga || '' }); });
+    this.mutate(() => {
+      const copy = { ...cultureDefaults(), ...JSON.parse(JSON.stringify(tpl)), name, x: p[0], y: p[1], ga: tpl.ga || '' };
+      copy.copyGroup = pondCopyGroup(s, tpl);
+      s.culture.push(copy);
+    });
+    if (this.canvas.tool === 'assign') this.canvas.setTool('select');
     this.select({ type: 'culture', name }, { keepCanvas: true });
   }
   addGaAt(p) {
@@ -158,7 +186,7 @@ class App {
     const back = h('div', { class: 'modal-back', onclick: e => { if (e.target === back) close(); } },
       h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Chọn ao phụ trợ' },
         h('div', { class: 'modal-head' }, h('h2', null, 'Chọn ao phụ trợ'), h('button', { class: 'btn', type: 'button', onclick: close, title: 'Đóng (Esc)' }, '✕')),
-        h('p', { class: 'muted' }, `Điều kiện dự án: nguồn nước ${L.source[p.source] || '—'}; nước thải ${(L.discharge[p.discharge] || '—').toLowerCase()}; thay nước ${p.exchange} %/ngày; chế độ ${o.lean ? 'tối giản' : 'đầy đủ'}. Gợi ý dựa trên các điều kiện này — chọn theo yêu cầu và điều kiện thực tế.`),
+        h('p', { class: 'muted' }, `Điều kiện dự án: nguồn nước ${L.source[p.source] || '—'}; nước thải: ${L.discharge[p.discharge] || '—'}; thay nước ${p.exchange} %/ngày; chế độ ${o.lean ? 'tối giản' : 'đầy đủ'}. Gợi ý dựa trên các điều kiện này — chọn theo yêu cầu và điều kiện thực tế.`),
         h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => preset(o.recommended) }, '★ Theo điều kiện (khuyến nghị)'), h('button', { class: 'btn', type: 'button', onclick: () => preset(AUX_PRESET.full) }, 'Đầy đủ 9 ao'), h('button', { class: 'btn', type: 'button', onclick: () => preset(AUX_PRESET.lean) }, 'Tối giản 3 ao')),
         h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl aux-pick' }, h('thead', null, h('tr', null, h('th', null, 'Ao'), h('th', null, 'Chức năng'), h('th', null, 'Gợi ý'), h('th', { class: 'r' }, 'V gợi ý m³'))), h('tbody', null, rows))),
         h('label', { class: 'aux-merge' }, merge, ' Gộp thể tích ao bị bỏ vào ao còn lại cùng chuỗi (khuyến nghị)'),
@@ -234,7 +262,48 @@ class App {
     if (kind === 'buildings') return this.mutate(() => autoBuild(s), 'Đã gợi ý và bố trí công trình phụ trợ');
     if (kind === 'balance') { let n = 0; this.mutate(() => { n = balanceStages(s); return typeof n === 'string' ? n : null; }); return toast(n ? `Đã thêm ${n} ao để cân đối giai đoạn — nhấn ⚙ Tự động để bố trí lại hố ga, tuyến` : 'Các giai đoạn đã cân đối', 'ok'); }
   }
-  grid(tpl, rows, cols, gap, base) { this.mutate(() => addCultureGrid(this.state, tpl, rows, cols, gap, base), `Đã thêm ${rows * cols} ao`); this.canvas.fit(); }
+  grid(tpl, rows, cols, gapX, gapY) {
+    const s = this.state;
+    if (!s.culture.includes(tpl)) return toast('Chọn một ao nuôi để làm gốc lưới.', 'bad');
+    const base = [Number(tpl.x), Number(tpl.y)];
+    if (!base.every(Number.isFinite)) return toast('Tọa độ gốc lưới không hợp lệ.', 'bad');
+    const origin = this.result.culturePonds.find(pond => pond.src === tpl);
+    if (!origin || origin.error) return toast(origin?.error || 'Chọn một ao nuôi để làm gốc lưới.', 'bad');
+
+    const firstNew = s.culture.length;
+    if (rows * cols > 1) {
+      const added = this.mutate(() => {
+        const error = addCultureGrid(s, tpl, rows, cols, gapX, base, gapY, true);
+        return error || true;
+      });
+      if (!added) return;
+      this.canvas.fit();
+    }
+    const members = new Set([tpl, ...s.culture.slice(firstNew)]);
+    const grid = [], others = [];
+    for (const footprint of footprints(this.result, s, true)) {
+      (members.has(footprint.src) ? grid : others).push(footprint);
+    }
+    for (const ditch of s.ditches) {
+      const halfWidth = (Number(ditch.b) + 2 * Number(ditch.m) * Number(ditch.h)) / 2;
+      if (!ditch.pts || ditch.pts.length < 2 || !Number.isFinite(halfWidth) || halfWidth <= 0) continue;
+      const left = offsetLine(ditch.pts, halfWidth), right = offsetLine(ditch.pts, -halfWidth);
+      for (let i = 1; i < left.length; i++) {
+        others.push({ name: ditch.name, pts: [left[i - 1], left[i], right[i], right[i - 1]] });
+      }
+    }
+    const overlaps = new Set();
+    for (let i = 0; i < grid.length; i++) {
+      const pond = grid[i];
+      for (const other of [...grid.slice(i + 1), ...others]) {
+        if (footprintAreaOverlap(pond.pts, other.pts)) overlaps.add(`${pond.name} ↔ ${other.name}`);
+      }
+    }
+    if (overlaps.size) {
+      window.alert(`${uiLanguage.translate('Cảnh báo chồng lắp trong lưới ao')}\n${[...overlaps].join('\n')}`);
+    }
+    toast(`Lưới gồm ${members.size} ao, trong đó có ao gốc.`, 'ok');
+  }
 
   // ----- giao diện -----
   buildShell() {
@@ -250,6 +319,9 @@ class App {
       h('div', { class: 'brand' }, h('span', { class: 'logo' }, h('svg', { html: '' })), h('div', null, h('b', null, APP.name), h('small', null, 'Thiết kế farm tôm ao tròn lót bạt · v' + APP.version))),
       this.title,
       h('div', { class: 'actions' },
+        h('select', { class: 'btn ghost', 'aria-label': 'Ngôn ngữ', title: 'Ngôn ngữ', onchange: event => uiLanguage.select(event.currentTarget.value) },
+          h('option', { value: 'vi', lang: 'vi', 'data-ui-language': true, selected: uiLanguage.current === 'vi' }, 'Tiếng Việt'),
+          h('option', { value: 'en', lang: 'en', 'data-ui-language': true, selected: uiLanguage.current === 'en' }, 'English')),
         menu('Tệp ▾', [['Dự án mới', () => this.newProject()], ...TEMPLATES.map(t => ['Mẫu: ' + t.label, () => this.loadTemplate(t.key), t.sub]), ['Mở dự án…', () => this.openFile(), '.aqfram.json'], ['Lưu dự án', () => this.saveFile(), 'Ctrl+S'], ['Nạp dự án mẫu', () => this.loadSample(), '6 ao tròn D30, hố ga, ao phụ trợ']]),
         h('button', { class: 'btn ghost', type: 'button', title: 'Hoàn tác (Ctrl+Z)', onclick: () => this.undo() }, '↶'),
         h('button', { class: 'btn ghost', type: 'button', title: 'Làm lại (Ctrl+Y)', onclick: () => this.redo() }, '↷'),
@@ -267,7 +339,7 @@ class App {
   }
   render(opt = {}) {
     const r = this.result, s = this.state;
-    this.title.textContent = s.project.name || '(chưa đặt tên)';
+    this.title.replaceChildren(s.project.name || h('span', { class: 'proj-untitled' }, '(chưa đặt tên)'));
     document.title = `${s.project.name} — ${APP.name}`;
     // điều hướng
     const cnt = this.countsByStep();
@@ -310,4 +382,7 @@ class App {
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => { window.aq = new App(); });
+window.addEventListener('DOMContentLoaded', () => {
+  window.aq = new App();
+  uiLanguage.start();
+});

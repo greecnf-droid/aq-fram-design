@@ -7,6 +7,7 @@ import { sceneMarkup, fitView } from '../draw/svg.js';
 const TOOLS = [
   ['select', 'Chọn / kéo', '⬚', 'V'], ['pan', 'Di chuyển khung nhìn', '✥', 'H'], ['line', 'Vẽ tuyến ống / cáp', '╱', 'L'],
   ['ditch', 'Vẽ rãnh / mương', '≋', 'R'], ['boundary', 'Vẽ ranh giới khu đất', '⬠', 'B'], ['pond', 'Đặt ao nuôi', '◯', 'P'], ['ga', 'Đặt hố ga', '▣', 'G'], ['measure', 'Đo khoảng cách', '↔', 'M'],
+  ['assign', 'Gán tính năng', '⇥', 'I'],
 ];
 const LAYER_TOGGLES = [['labels', 'Nhãn'], ['detail', 'Chi tiết ao'], ['equip', 'Thiết bị'], ['siphon', 'Ống siphon'], ['flare', 'Bạt loe'], ['site', 'Ranh giới'], ['levels', 'Điểm cao độ'], ['bld', 'Công trình'], ['ditch', 'Rãnh'], ...C.NETS.map(n => ['NET_' + n.code, n.label.split(' ')[0] === 'Cấp' && n.code === 'DIEN' ? 'Điện' : n.label])];
 
@@ -44,6 +45,14 @@ export class Canvas {
   }
   setMode(m) { this.mode = m; this.view = null; this.draft = null; this.measure = null; this.fit(); this.syncUi(); }
   setTool(t) {
+    if (t === 'assign') {
+      const ref = this.app.sel;
+      const source = ref?.type === 'culture' ? this.app.objectOf(ref) : null;
+      if (!source) { this.app.pondPropertySource = null; toast('Chọn ao nguồn rồi bật công cụ Gán tính năng.', 'bad'); return; }
+      this.app.pondPropertySource = source;
+    } else {
+      this.app.pondPropertySource = null;
+    }
     if (this.mode !== 'plan' && !['select', 'pan', 'measure'].includes(t)) this.setMode('plan');
     this.tool = t; this.draft = null; this.measure = null; this.syncUi(); this.render();
   }
@@ -60,6 +69,7 @@ export class Canvas {
       boundary: 'Nhấp lần lượt các mốc ranh giới khu đất (≥ 3 điểm). Nhấp đúp hoặc Enter để khép kín, Esc để hủy.',
       pond: 'Nhấp vào vị trí tâm ao nuôi mới (sao chép thông số ao đang chọn).',
       ga: 'Nhấp vào vị trí hố ga mới.', measure: 'Nhấp 2 điểm để đo khoảng cách.',
+      assign: 'Chọn lần lượt các ao đích trên bản vẽ hoặc trong danh sách. Nhấn Esc để kết thúc.',
     };
     this.hint.textContent = this.mode === 'plan' ? H[this.tool] : 'Bản vẽ chi tiết của đối tượng đang chọn. Lăn chuột để thu phóng.';
   }
@@ -134,7 +144,17 @@ export class Canvas {
     for (const e of s.equipment) if (Math.abs(p[0] - e.x) < 2500 + near && Math.abs(p[1] - e.y) < 2000 + near) return { type: 'eq', name: e.name, x: e.x, y: e.y };
     for (const g of s.gas) if (Math.hypot(p[0] - g.x, p[1] - g.y) < 1500 + near) return { type: 'ga', name: g.name, x: g.x, y: g.y };
     for (const c of r.culturePonds) if (Math.hypot(p[0] - c.x, p[1] - c.y) < (c.rimR || c.halfSize || 10000)) return { type: 'culture', name: c.name, x: c.x, y: c.y };
-    for (const a of r.auxPonds) if (Math.abs(p[0] - a.x) < (a.halfX || a.halfSize) && Math.abs(p[1] - a.y) < (a.halfY || a.halfSize)) return { type: 'aux', name: a.name, x: a.x, y: a.y };
+    for (const a of r.auxPonds) {
+      const dx = p[0] - a.x, dy = p[1] - a.y;
+      const round = a.data?.round || 0;
+      const angle = round ? a.angle * Math.PI / 180 : 0;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const x = Math.abs(dx * c + dy * s), y = Math.abs(-dx * s + dy * c);
+      const halfX = a.halfX || a.halfSize, halfY = a.halfY || a.halfSize;
+      if (x >= halfX || y >= halfY) continue;
+      if (round && Math.hypot(Math.max(0, x - halfX + round), Math.max(0, y - halfY + round)) > round) continue;
+      return { type: 'aux', name: a.name, x: a.x, y: a.y };
+    }
     return null;
   }
   bind() {
@@ -196,6 +216,9 @@ export class Canvas {
         else if (hit && this.draft.pts.length) { this.draft.to = hit.name; this.draft.pts.push([hit.x, hit.y]); if (e.detail < 2) this.finishDraft(); }
         else this.draft.pts.push(q);
         this.render();
+      } else if (this.tool === 'assign') {
+        const target = e.target.closest('[data-type="culture"]');
+        if (target) this.app.select({ type: 'culture', name: target.dataset.name }, { keepCanvas: true });
       } else if (this.tool === 'pond') { this.app.addPondAt(q); }
       else if (this.tool === 'ga') { this.app.addGaAt(q); }
       else if (this.tool === 'measure') {
@@ -206,7 +229,11 @@ export class Canvas {
     svg.addEventListener('dblclick', e => { if (this.draft) { e.preventDefault(); this.finishDraft(); } });
     window.addEventListener('keydown', e => {
       if (e.target.closest('input,textarea,select')) return;
-      if (e.key === 'Escape') { this.draft = null; this.measure = null; this.layerMenu.classList.remove('open'); this.render(); }
+      if (e.key === 'Escape') {
+        this.layerMenu.classList.remove('open');
+        if (this.tool === 'assign') this.setTool('select');
+        else { this.draft = null; this.measure = null; this.render(); }
+      }
       if (e.key === 'Enter' && this.draft) this.finishDraft();
       const t = TOOLS.find(x => x[3].toLowerCase() === e.key.toLowerCase());
       if (t && !e.ctrlKey && !e.metaKey) this.setTool(t[0]);

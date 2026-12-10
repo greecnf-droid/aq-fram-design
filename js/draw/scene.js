@@ -3,9 +3,9 @@
 import * as C from '../core/catalog.js';
 import { sectionProfile, floorDepth, pipeInvert, radiusAt } from '../core/geom.js';
 import { fanPositions, lineOffsets } from '../core/equipment.js';
-import { baffles, levee } from '../core/farm.js';
+import { levee } from '../core/farm.js';
 import { btype } from '../core/buildings.js';
-import { insetPoly } from '../core/site.js';
+import { insetPoly, rectPts } from '../core/site.js';
 
 export const LAYERS = {
   AO: { name: 'FARM_AO', color: '#0b5d7a', aci: 5 }, CHAN: { name: 'FARM_AO_CHANMAI', color: '#5f8fa3', aci: 8 },
@@ -86,14 +86,14 @@ export function sitePlan(r, s, opt = {}) {
     const ref = { type: 'aux', name: a.name }, role = C.AUX_ROLES.find(x => x.code === a.role) || {};
     if (a.error) { push({ layer: 'PHU', t: 'poly', pts: rect(a.x, a.y, 20000, 15000), closed: true, dash: true, color: '#c0392b', ref }); push({ layer: 'TEXT', t: 'text', c: [a.x, a.y], text: a.name + ' (lỗi)', h: 2000, color: '#c0392b', ref }); continue; }
     const d = a.data, ang = (a.angle || 0) * Math.PI / 180;
-    const lv = levee(d.length, d.width, d.levee, d.leveeSlope, d.crest, d.ground);
-    if (on('detail')) push({ layer: 'BO', t: 'poly', pts: rect(a.x, a.y, lv.toeLength, lv.toeWidth, ang), closed: true, dash: true, ref });
-    push({ layer: 'BO', t: 'poly', pts: rect(a.x, a.y, lv.outerLength, lv.outerWidth, ang), closed: true, fill: '#efe6d6', ref });
-    push({ layer: 'PHU', t: 'poly', pts: rect(a.x, a.y, d.length, d.width, ang), closed: true, fill: hexA(role.color || '#2f80ed', 0.22), w: 2, color: role.color, ref });
+    const contour = (length, width, round) => rectPts(a.x, a.y, length, width, a.angle, round);
+    if (on('detail')) push({ layer: 'BO', t: 'poly', pts: contour(d.toeLength, d.toeWidth, d.toeRound), closed: true, dash: true, ref });
+    push({ layer: 'BO', t: 'poly', pts: contour(d.outerLength, d.outerWidth, d.outerRound), closed: true, fill: '#efe6d6', ref });
+    push({ layer: 'PHU', t: 'poly', pts: contour(d.length, d.width, d.round), closed: true, fill: hexA(role.color || '#2f80ed', 0.22), w: 2, color: role.color, ref });
     if (on('detail')) {
-      push({ layer: 'NUOC', t: 'poly', pts: rect(a.x, a.y, d.waterLength, d.waterWidth, ang), closed: true, dash: true, ref });
-      push({ layer: 'CHAN', t: 'poly', pts: rect(a.x, a.y, d.bottomLength, d.bottomWidth, ang), closed: true, ref });
-      for (const b of baffles(d.waterLength, d.waterWidth, d.baffles || 0)) push({ layer: 'PHU', t: 'poly', pts: b.map(p => { const q = rot(p, ang); return [q[0] + a.x, q[1] + a.y]; }), w: 2, ref });
+      push({ layer: 'NUOC', t: 'poly', pts: contour(d.waterLength, d.waterWidth, d.waterRound), closed: true, dash: true, ref });
+      push({ layer: 'CHAN', t: 'poly', pts: contour(d.bottomLength, d.bottomWidth, d.bottomRound), closed: true, ref });
+      for (const b of d.baffleLines) push({ layer: 'PHU', t: 'poly', pts: b.map(p => { const q = rot(p, ang); return [q[0] + a.x, q[1] + a.y]; }), w: 2, ref });
     }
     if (on('labels')) {
       push({ layer: 'TEXT', t: 'text', c: [a.x, a.y + 1800], text: a.name, h: 2200, bold: true, ref });

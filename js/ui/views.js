@@ -210,16 +210,26 @@ function econ(app) {
 const SHAPES = [['circle', 'Tròn'], ['box', 'Chữ nhật bo góc'], ['poly', 'Đa giác bất kỳ']];
 function culture(app) {
   const s = app.state, r = app.result, sel = app.sel && app.sel.type === 'culture' ? s.culture.find(p => p.name === app.sel.name) : null;
-  const g = app._grid || (app._grid = { rows: 2, cols: 3, gap: 6000, x: 0, y: 0 });
-  const tplBase = sel || s.culture[0] || cultureDefaults();
+  const g = app._grid || (app._grid = { rows: 2, cols: 3, gapX: 6000, gapY: 6000 });
+  const setGridValue = (obj, key, value) => { obj[key] = value; };
+  const gapInputs = ['gapX', 'gapY'].map(key => numInput(g, key, setGridValue, { nullable: true }));
   const res = sel ? r.culturePonds.find(p => p.name === sel.name) : null;
   return [
     head('Ao nuôi', 'Ao tròn / chữ nhật / đa giác lót bạt, hố siphon trung tâm và ống siphon về hố ga (TAOAO 9.1).',
       btn('+ Thêm ao', () => app.addPondAt([(sel ? +sel.x : 0) + 40000, sel ? +sel.y : 0])), btn('Áp dụng ống đề nghị', () => app.auto('pipes'))),
-    card('Tạo lưới ao', h('p', { class: 'muted' }, `Sao chép thông số của ${sel ? sel.name : 'ao mẫu mặc định'} thành lưới hàng × cột.`),
-      form(field('Số hàng', numInput(g, 'rows', (o, k, v) => { o[k] = v; })), field('Số cột', numInput(g, 'cols', (o, k, v) => { o[k] = v; })),
-        field('Khoảng hở giữa ao', numInput(g, 'gap', (o, k, v) => { o[k] = v; }), null, 'mm'), field('Gốc X', numInput(g, 'x', (o, k, v) => { o[k] = v; }), null, 'mm'), field('Gốc Y', numInput(g, 'y', (o, k, v) => { o[k] = v; }), null, 'mm')),
-      h('div', { class: 'row' }, btn('Tạo lưới', () => { if (g.rows * g.cols > 200) return toast('Tối đa 200 ao mỗi lần', 'bad'); app.grid({ ...JSON.parse(JSON.stringify(tplBase)) }, Math.max(1, Math.round(g.rows)), Math.max(1, Math.round(g.cols)), g.gap, [g.x, g.y]); }, 'primary'))),
+    card('Tạo lưới ao', h('p', { class: 'muted' }, sel ? `Ao ${sel.name} là ô đầu tiên và là gốc lưới (X = ${sel.x}, Y = ${sel.y} mm).` : 'Chọn một ao nuôi để làm gốc lưới.'),
+      form(field('Số hàng', numInput(g, 'rows', setGridValue)), field('Số cột', numInput(g, 'cols', setGridValue)),
+        field('Khoảng hở giữa bờ theo X', gapInputs[0], null, 'mm'),
+        field('Khoảng hở giữa bờ theo Y', gapInputs[1], null, 'mm')),
+      h('div', { class: 'row' }, btn('Tạo lưới', () => {
+        if (!sel) return toast('Chọn một ao nuôi để làm gốc lưới.', 'bad');
+        const rows = Math.max(1, Math.round(g.rows)), cols = Math.max(1, Math.round(g.cols));
+        if (rows * cols > 200) return toast('Tối đa 200 ao mỗi lần', 'bad');
+        const gapTexts = gapInputs.map(input => input.value.trim());
+        const [gapX, gapY] = gapTexts.map(value => Number(value.replace(',', '.')));
+        if (gapTexts.includes('') || ![gapX, gapY].every(gap => Number.isFinite(gap) && gap >= 0)) return toast('Khoảng hở X và Y phải là số không âm', 'bad');
+        app.grid(sel, rows, cols, gapX, gapY);
+      }, 'primary'))),
     card(`Danh sách ao nuôi (${s.culture.length})`, table([
       { t: 'Tên', k: 'name' }, { t: 'Loại', f: p => C.roleLabel(p.role) }, { t: 'Hình', f: p => p.error ? badge('LỖI', 'bad') : p.model.shape.kind === 'circle' ? 'D' + fmt(p.model.shape.r * 2 / 1000, 1) : p.model.shape.kind === 'box' ? fmt(p.model.shape.w / 1000, 1) + '×' + fmt(p.model.shape.h / 1000, 1) : 'Đa giác' },
       { t: 'S nước m²', k: 'area', n: 0 }, { t: 'V nước m³', k: 'volume', n: 0 }, { t: 'Bạt m²', f: p => p.model ? p.model.quantities.liner : null, n: 0 },
@@ -233,11 +243,11 @@ function pondForm(app, p, c) {
   const fans = C.ofType(cat, 'QUAT').map(x => [x[0], `${x[3]} (${x[4]} kW)`]), oxys = C.ofType(cat, 'OXY').map(x => [x[0], x[3]]);
   const pipes = [...new Set(PIPE_CATALOG.filter(q => q[1] === 'PVC-U').map(q => q[2]))].sort((a, b) => a - b);
   const copyAll = () => app.mutate(() => {
-    const skip = new Set(['name', 'x', 'y', 'ga']);
+    const skip = new Set(['name', 'x', 'y', 'ga', 'copyGroup']);
     for (const q of s.culture) if (q !== p && q.role === p.role) for (const [k, v] of Object.entries(p)) if (!skip.has(k)) q[k] = JSON.parse(JSON.stringify(v));
   }, 'Đã áp dụng thông số cho các ao cùng loại');
   return [
-    h('div', { class: 'selhead' }, h('h3', null, 'Ao ', p.name), h('div', { class: 'row' }, btn('Xem chi tiết', () => app.canvas.setMode('pond')), btn('Áp dụng cho ao cùng loại', copyAll), btn('Xóa', () => app.deleteSelected(), 'danger'))),
+    h('div', { class: 'selhead' }, h('h3', null, 'Ao ', p.name), h('div', { class: 'row' }, btn('Xem chi tiết', () => app.canvas.setMode('pond')), btn('Gán tính năng', () => app.canvas.setTool('assign')), btn('Áp dụng cho ao cùng loại', copyAll), btn('Xóa', () => app.deleteSelected(), 'danger'))),
     c && c.error ? err(c.error) : null,
     grp('Chung', T(app, p, 'name', 'Tên ao'), S(app, p, 'role', 'Loại ao', C.CULTURE_ROLES.map(x => [x.code, x.label])), S(app, p, 'kind', 'Hình dạng', SHAPES),
       p.kind === 'circle' ? N(app, p, 'diameter', 'Đường kính miệng', 'mm') : null,
@@ -304,7 +314,8 @@ function aux(app) {
       res && res.error ? err(res.error) : null,
       grp('Chung', T(app, sel, 'name', 'Tên'), S(app, sel, 'role', 'Chức năng', C.AUX_ROLES.map(x => [x.code, x.label])), S(app, sel, 'construction', 'Kết cấu', listOpt(C.CONSTRUCTIONS), { number: true }),
         N(app, sel, 'x', 'Tâm X', 'mm'), N(app, sel, 'y', 'Tâm Y', 'mm'), N(app, sel, 'angle', 'Góc xoay', '°')),
-      grp('Kích thước & cao độ', N(app, sel, 'length', 'Dài miệng (đỉnh bờ trong)', 'mm'), N(app, sel, 'width', 'Rộng miệng', 'mm'), N(app, sel, 'slope', 'Mái trong 1:m', ''),
+      grp('Kích thước & cao độ', N(app, sel, 'length', 'Dài miệng (đỉnh bờ trong)', 'mm'), N(app, sel, 'width', 'Rộng miệng', 'mm'),
+        N(app, sel, 'round', 'Bán kính bo góc R tại miệng', 'mm', 'Nhập 0 để giữ góc vuông. R phải nhỏ hơn nửa cạnh ngắn.'), N(app, sel, 'slope', 'Mái trong 1:m', ''),
         N(app, sel, 'ground', 'Z đất tự nhiên', 'mm'), N(app, sel, 'crest', 'Z đỉnh bờ', 'mm'), N(app, sel, 'water', 'Z mực nước', 'mm'), N(app, sel, 'bottom', 'Z đáy', 'mm')),
       grp('Bờ bao & dòng chảy', N(app, sel, 'levee', 'Bề rộng mặt bờ', 'mm'), N(app, sel, 'leveeSlope', 'Mái ngoài 1:m', ''), N(app, sel, 'baffles', 'Số vách ngăn', 'vách'),
         S(app, sel, 'inlet', 'Cửa vào', listOpt(C.SIDES), { number: true }), S(app, sel, 'outlet', 'Cửa ra', listOpt(C.SIDES), { number: true })),
@@ -314,7 +325,7 @@ function aux(app) {
         ['V nước / V toàn bộ', `${fmt(res.data.volumeWater, 1)} / ${fmt(res.data.volumeTotal, 1)} m³`], ['Đường dòng chảy', fmt(res.data.flowPath, 1) + ' m'],
         ['Chân mái ngoài', `${fmt(res.data.toeLength / 1000, 2)} × ${fmt(res.data.toeWidth / 1000, 2)} m`], ['Đào / đắp', `${fmt(res.cut, 1)} / ${fmt(res.fill, 1)} m³`],
       ])) : null,
-    ] : note('Chọn một ao phụ trợ để sửa. Bấm "Gợi ý theo ao nuôi" để tự tính thể tích và kích thước 9 loại ao.'),
+    ] : note('Chọn một ao phụ trợ để sửa. Bấm "Chọn ao phụ trợ & thiết kế lại" để chọn loại ao cần có và tự tính thể tích, kích thước.'),
   ];
 }
 

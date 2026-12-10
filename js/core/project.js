@@ -14,7 +14,7 @@ import { buildingNeeds, autoBuildings, btype, isLean, buildingLabel } from './bu
 import { priceDefaults, econDefaults, productionPlan, capex, finance } from './economics.js';
 import { perimeter as polyPerimeter } from './geom.js';
 
-export const APP = { name: 'AQ FRAM DESIGN', version: '2.2.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
+export const APP = { name: 'AQ FRAM DESIGN', version: '2.3.0', basedOn: 'TAOAO 9.1 / TAOFARM' };
 
 export function cultureDefaults(name = 'NUO01', x = 0, y = 0) {
   return {
@@ -44,13 +44,43 @@ export function sampleState() {
   designAll(s);
   return s;
 }
-export function addCultureGrid(s, tpl, rows, cols, gap, base = [0, 0]) {
-  const step = (tpl.kind === 'circle' ? tpl.diameter : Math.max(tpl.width, tpl.height)) + 2 * (tpl.flare || 0) + gap;
+export function pondCopyGroup(s, source) {
+  if (source.copyGroup) return source.copyGroup;
+  const groups = new Set(s.culture.map(p => p.copyGroup));
+  let group = 1;
+  while (groups.has(group)) group++;
+  if (s.culture.includes(source)) source.copyGroup = group;
+  return group;
+}
+export function addCultureGrid(s, tpl, rows, cols, gapX, base = [0, 0], gapY, includeSource = false) {
+  let spanX = tpl.kind === 'circle' ? Number(tpl.diameter) : Math.max(tpl.width, tpl.height);
+  let spanY = spanX;
+  // Các mẫu dự án dùng một khoảng hở vẫn giữ bước lưới cũ.
+  if (gapY !== undefined) {
+    const shape = cultureShape(tpl);
+    if (shape.kind === 'box') {
+      spanX = Number(shape.w);
+      spanY = Number(shape.h);
+    } else if (shape.kind === 'poly') {
+      const xs = shape.points.map(p => p[0]), ys = shape.points.map(p => p[1]);
+      spanX = Math.max(...xs) - Math.min(...xs);
+      spanY = Math.max(...ys) - Math.min(...ys);
+    }
+    if (![spanX, spanY].every(span => Number.isFinite(span) && span > 0)) return 'Kích thước ao theo X và Y phải lớn hơn 0';
+  }
+  const flare = 2 * (Number(tpl.flare) || 0);
   const pre = C.rolePrefix(tpl.role);
   let n = s.culture.filter(p => p.name.startsWith(pre)).length;
-  for (const [x, y] of gridCenters(base, rows, cols, step, step, 0)) {
-    n++;
-    s.culture.push({ ...tpl, name: pre + String(n).padStart(2, '0'), x, y });
+  const names = new Set([...s.culture, ...s.aux].map(p => p.name));
+  const positions = gridCenters(base, rows, cols, spanX + flare + gapX, spanY + flare + (gapY ?? gapX), 0);
+  const centers = includeSource ? positions.slice(1) : positions;
+  if (!centers.length) return;
+  const copyGroup = pondCopyGroup(s, tpl);
+  for (const [x, y] of centers) {
+    let name;
+    do { name = pre + String(++n).padStart(2, '0'); } while (names.has(name));
+    names.add(name);
+    s.culture.push({ ...tpl, name, x, y, copyGroup });
   }
 }
 export function cultureShape(p) {
@@ -448,7 +478,8 @@ export function balanceStages(s) {
       const pre = C.rolePrefix(a.role);
       for (let k = 1; k <= n; k++) {
         let j = s.culture.filter(p => p.name.startsWith(pre)).length + 1; while (s.culture.some(p => p.name === pre + pad2(j))) j++;
-        s.culture.push({ ...JSON.parse(JSON.stringify(tpl)), name: pre + pad2(j), x: tpl.x + k * step, y: tpl.y, ga: '' });
+        const copyGroup = pondCopyGroup(s, tpl);
+        s.culture.push({ ...JSON.parse(JSON.stringify(tpl)), name: pre + pad2(j), x: tpl.x + k * step, y: tpl.y, ga: '', copyGroup });
       }
       added += n; changed = true; break;
     }
@@ -525,7 +556,7 @@ export function computeAll(s) {
     const d = auxData({ ...a, length: +a.length, width: +a.width, slope: +a.slope, crest: +a.crest, bottom: +a.bottom, water: +a.water, ground: +a.ground, levee: +a.levee, leveeSlope: +a.leveeSlope, baffles: +a.baffles, construction: +a.construction, inlet: +a.inlet, outlet: +a.outlet });
     const base = { name: a.name, role: a.role, x: +a.x || 0, y: +a.y || 0, angle: +a.angle || 0, src: a, kind: 'FARM_AO' };
     if (typeof d === 'string') { issues.push({ sev: 'LỖI', where: a.name, msg: d }); return { ...base, error: d, halfSize: 10000, area: 0, volume: 0 }; }
-    const [cut, fill] = rectEarth(d.length, d.width, d.slope, d.crest, d.bottom, d.ground, d.levee, d.leveeSlope);
+    const [cut, fill] = rectEarth(d.length, d.width, d.slope, d.crest, d.bottom, d.ground, d.levee, d.leveeSlope, d.round);
     return { ...base, data: d, area: d.areaWater, volume: d.volumeWater, water: d.water, bottom: d.bottom, crest: d.crest, cut, fill, halfSize: Math.max(d.length, d.width) / 2 + d.levee, halfX: d.length / 2, halfY: d.width / 2 };
   });
   const ponds = [...culturePonds, ...auxPonds].filter(p => !p.error);
@@ -642,9 +673,13 @@ export function computeAll(s) {
     if (B.wallThickness > 0 && kind !== 'BETONG') bomRows.push(row('Kết cấu thành ao', C.WALL_STRUCTURES[B.wallStructure] || B.wallStructure, `d=${B.wallThickness} mm`, 'm³', q.liner * B.wallThickness / 1000, 0, c.name, 'Diện tích bạt × chiều dày; sơ bộ'));
   }
   for (const a of auxPonds.filter(p => !p.error)) {
-    const d = a.data, sl = (d.crest - d.bottom) * Math.sqrt(1 + d.slope ** 2);
-    if (+d.construction === 1) bomRows.push(row('Bạt lót ao phụ trợ', B.linerMaterial, B.linerSpec, 'm²', (d.bottomLength * d.bottomWidth + (d.length + d.bottomLength) * sl + (d.width + d.bottomWidth) * sl + 2 * (d.length + d.width) * B.auxLinerAnchor) / 1e6, B.linerWaste, a.name, 'Đáy + 4 mái + neo mép'));
-    if (+d.construction === 2) bomRows.push(row('Tường + đáy bê tông ao phụ trợ', B.gaMaterial, `t=${B.auxWall}`, 'm³', (2 * (d.length + d.width) * (d.crest - d.bottom) * B.auxWall + d.length * d.width * B.auxWall) / 1e9, 0, a.name, 'Tường đứng + bản đáy, chưa trừ lỗ'));
+    const d = a.data, sl = d.depth * Math.sqrt(1 + d.slope ** 2), corner = 4 - Math.PI;
+    const crestPerimeter = 2 * (d.length + d.width) - 2 * corner * d.round;
+    const roundedDepth = d.slope > 0 ? Math.min(d.depth, d.round / d.slope) : d.depth;
+    const meanRound = (d.round + d.bottomRound) * roundedDepth / (2 * d.depth);
+    const meanPerimeter = d.length + d.width + d.bottomLength + d.bottomWidth - 2 * corner * meanRound;
+    if (+d.construction === 1) bomRows.push(row('Bạt lót ao phụ trợ', B.linerMaterial, B.linerSpec, 'm²', d.areaBottom + (meanPerimeter * sl + crestPerimeter * B.auxLinerAnchor) / 1e6, B.linerWaste, a.name, 'Đáy + mái + neo mép'));
+    if (+d.construction === 2) bomRows.push(row('Tường + đáy bê tông ao phụ trợ', B.gaMaterial, `t=${B.auxWall}`, 'm³', (crestPerimeter * d.depth + d.areaBottom * 1e6) * B.auxWall / 1e9, 0, a.name, 'Tường đứng + bản đáy, chưa trừ lỗ'));
   }
   for (const g of gas.filter(x => !x.error)) for (const k of ['wall', 'base', 'cover']) if (g.volumes[k] > 0)
     bomRows.push(row({ wall: 'Thành hố ga', base: 'Bản đáy hố ga', cover: 'Nắp hố ga' }[k], B.gaMaterial, `${g.kind === 'Round' ? 'Tròn D' + g.diameter : g.length + 'x' + g.width} H=${g.volumes.height.toFixed(0)} t=${g.wall}`, 'm³', g.volumes[k], 0, g.name, 'Thể tích hình học; chưa trừ lỗ ống, thép, cốp pha'));
